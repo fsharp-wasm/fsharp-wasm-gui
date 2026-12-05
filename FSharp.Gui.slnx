@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/FSharp.Gui/FSharp.Gui.fsproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/FSharp.Gui.Tests/FSharp.Gui.Tests.fsproj" />
+    <Project Path="tests/FSharp.Gui.WasmTests/FSharp.Gui.WasmTests.fsproj" />
+  </Folder>
+</Solution>

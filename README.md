@@ -1,0 +1,41 @@
+# fsharp-wasm-gui
+
+<!-- status -->
+[![CI](https://github.com/fsharp-wasm/fsharp-wasm-gui/actions/workflows/ci.yml/badge.svg?branch=develop)](https://github.com/fsharp-wasm/fsharp-wasm-gui/actions/workflows/ci.yml) · [Status of every repository](https://fsharp-wasm.github.io/status/)
+<!-- /status -->
+
+<!-- platform -->
+> **Part of the [fsharp-wasm platform](https://fsharp-wasm.github.io/projects/)**: the widgets. Builds on [graphics](https://github.com/fsharp-wasm/fsharp-wasm-graphics) and [core](https://github.com/fsharp-wasm/fsharp-wasm-core).
+> [All projects](https://fsharp-wasm.github.io/projects/) · [Roadmap](https://fsharp-wasm.github.io/docs/roadmap/) · [Tests](https://fsharp-wasm.github.io/tests/) · [Live demos](https://fsharp-wasm.github.io/demos/)
+<!-- /platform -->
+
+The widgets of the platform, written once for the scene graph of [fsharp-wasm-graphics](https://github.com/fsharp-wasm/fsharp-wasm-graphics) and compiled by
+[fsharp-wasm](https://github.com/fsharp-wasm/fsharp-wasm) to WebAssembly GC: a theme that meets WCAG 2.2 AA for every colour pair a widget draws, controls that report their role, name and state
+to assistive technology and answer the keyboard, property widgets, tabs, and a grid for tables far larger than the screen. The scene graph does not know any of it: it lays out, picks and routes,
+and a widget is a function from a model and a theme to a scene.
+
+| module | what it is |
+|---|---|
+| `Theme` | the design tokens: one record, a dark and a light theme |
+| `Csg` | shapes combined by union, intersection and (smooth) subtraction, as one signed distance field |
+| `Memo` | a single-slot memo: while its key is unchanged the same sub-scene is returned |
+| `Ui`, `UiState`, `TextEdit` | what a widget needs: the theme, the text engine, the state of focus, hover, scrolling and text editing, and where a message goes |
+| `Label`, `Divider`, `Panel`, `Button`, `CheckBox`, `Toggle`, `ProgressBar`, `Slider`, `TextField`, `ScrollView`, `Dropdown` | the controls |
+| `Properties` | the rows of an inspector: a number with a step, a choice, a colour of a palette, an angle, a section |
+| `Tabs` | a strip of tabs (the panel under it is the application's) |
+| `Tree` | a tree of nodes with a level, open and closed nodes, a selection and the keys of a tree (Right opens or steps in, Left closes or steps out); it draws only the rows of its window |
+| `Grid` | a table of any size: it draws what is in the window |
+
+## Build and test
+
+```bash
+git submodule update --init      # lib/graphics, lib/fsharp-wasm-core, lib/wasmecto
+bash build/test.sh dotnet        # the suites under .NET
+bash build/test.sh wasm          # the same suites as WebAssembly GC, in Node (FSHARP_WASM_BIN or FSHARP_WASM_DIR, and wasm-tools)
+```
+
+Applications that use it take it as a submodule next to `lib/graphics` and name both in the environment (`FSHARP_GRAPHICS_DIR`, `FSHARP_WASM_CORE_DIR`), so that one copy of each is built.
+
+## Licence
+
+Apache-2.0.

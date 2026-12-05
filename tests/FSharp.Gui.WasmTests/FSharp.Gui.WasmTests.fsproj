@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The same suites as tests/FSharp.Gui.Tests, compiled by fsharp-wasm to WebAssembly GC and run in Node (`bash build/test.sh wasm`; the compiler's Dogfood gate `gui` does the same). -->
+  <PropertyGroup>
+    <AssemblyName>WasmTests</AssemblyName>
+    <TargetFramework>net10.0</TargetFramework>
+    <LangVersion>preview</LangVersion>
+    <NuGetAudit>false</NuGetAudit>
+    <NoWarn>$(NoWarn);NU1900;NETSDK1188</NoWarn>
+    <FSHARP_WASM_CORE_DIR Condition="'$(FSHARP_WASM_CORE_DIR)' == ''">$(MSBuildThisFileDirectory)../../lib/fsharp-wasm-core</FSHARP_WASM_CORE_DIR>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../FSharp.Gui.Tests/WidgetTests.fs" />
+    <Compile Include="WasmTests.fs" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/FSharp.Gui/FSharp.Gui.fsproj" />
+    <ProjectReference Include="../../lib/wasmecto/src/Wasmecto.fsproj" />
+  </ItemGroup>
+</Project>

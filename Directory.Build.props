@@ -1,0 +1,31 @@
+<Project>
+  <!-- Where the libraries below this one are.  A consumer (an application with its own lib/ folder) names its checkouts in the environment, so that one copy of each is built and
+       never two with the same assembly name: FSHARP_GRAPHICS_DIR (fsharp-wasm-graphics) and FSHARP_WASM_CORE_DIR (fsharp-wasm-core).  Built here, they are the submodules. -->
+  <PropertyGroup>
+    <FSharpGraphicsRoot Condition="'$(FSharpGraphicsRoot)' == '' and '$(FSHARP_GRAPHICS_DIR)' != ''">$(FSHARP_GRAPHICS_DIR)</FSharpGraphicsRoot>
+    <FSharpGraphicsRoot Condition="'$(FSharpGraphicsRoot)' == ''">$(MSBuildThisFileDirectory)lib/graphics</FSharpGraphicsRoot>
+  </PropertyGroup>
+
+  <!-- Packages: a library project opts in with <IsPackable>true</IsPackable>, tests and demos do not.  `bash build/pack.sh [version]` packs them; nothing is published by it. -->
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+    <Version Condition="'$(Version)' == ''">0.1.0-preview</Version>
+    <Authors>The fsharp-wasm contributors</Authors>
+    <Copyright>Copyright 2026 The fsharp-wasm contributors</Copyright>
+    <PackageLicenseExpression Condition="'$(PackageLicenseExpression)' == ''">Apache-2.0</PackageLicenseExpression>
+    <RepositoryUrl>https://github.com/fsharp-wasm/fsharp-wasm-gui</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <PackageProjectUrl>https://github.com/fsharp-wasm/fsharp-wasm-gui</PackageProjectUrl>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <ContinuousIntegrationBuild Condition="'$(CI)' == 'true'">true</ContinuousIntegrationBuild>
+  </PropertyGroup>
+
+  <!-- A package carries its sources too: a program compiled by fsharp-wasm compiles the libraries it uses together with its own code (the dll is for .NET).
+       The `fable/` folder is where the front end's project cracker looks for them. -->
+  <ItemGroup Condition="'$(IsPackable)' == 'true'">
+    <Content Include="*.fsproj;**/*.fs" Exclude="obj/**;bin/**" Pack="true" PackagePath="fable/" />
+    <None Include="$(MSBuildThisFileDirectory)README.md" Pack="true" PackagePath="/" />
+    <None Include="$(MSBuildThisFileDirectory)LICENSE;$(MSBuildThisFileDirectory)NOTICE" Pack="true" PackagePath="/" />
+  </ItemGroup>
+</Project>

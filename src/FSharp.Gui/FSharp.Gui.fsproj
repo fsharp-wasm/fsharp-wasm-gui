@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <RootNamespace>FSharp.Gui</RootNamespace>
+    <AssemblyName>FSharp.Gui</AssemblyName>
+    <Optimize>true</Optimize>
+    <NuGetAudit>false</NuGetAudit>
+    <IsPackable>true</IsPackable>
+    <Description>The widgets of the platform, drawn by the scene graph: theme, controls, property widgets, tabs, a tree and a grid, with keyboard and accessibility semantics. Runs under .NET and as WebAssembly GC.</Description>
+    <PackageTags>widgets;gui;accessibility;fsharp;webassembly;wasmgc</PackageTags>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="Theme.fs" />
+    <Compile Include="Csg.fs" />
+    <Compile Include="Memo.fs" />
+    <Compile Include="Ui.fs" />
+    <Compile Include="Widgets.fs" />
+    <Compile Include="Properties.fs" />
+    <Compile Include="Tabs.fs" />
+    <Compile Include="Tree.fs" />
+    <Compile Include="Grid.fs" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="$(FSharpGraphicsRoot)/src/FSharp.Math/FSharp.Math.fsproj" />
+    <ProjectReference Include="$(FSharpGraphicsRoot)/src/FSharp.Graphics.Core/FSharp.Graphics.Core.fsproj" />
+    <ProjectReference Include="$(FSharpGraphicsRoot)/src/FSharp.Graphics.Primitives/FSharp.Graphics.Primitives.fsproj" />
+    <ProjectReference Include="$(FSharpGraphicsRoot)/src/FSharp.Graphics.Scene/FSharp.Graphics.Scene.fsproj" />
+    <ProjectReference Include="$(FSharpGraphicsRoot)/src/FSharp.Graphics.SceneDsl/FSharp.Graphics.SceneDsl.fsproj" />
+  </ItemGroup>
+</Project>
