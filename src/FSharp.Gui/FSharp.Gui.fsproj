@@ -19,6 +19,7 @@
     <Compile Include="Tabs.fs" />
     <Compile Include="Tree.fs" />
     <Compile Include="Grid.fs" />
+    <Compile Include="Shell.fs" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="$(FSharpGraphicsRoot)/src/FSharp.Math/FSharp.Math.fsproj" />

@@ -314,6 +314,62 @@ let tabsTests () =
     (match root with Reactive(h, _) -> h (KeyDown "ArrowRight") |> ignore | _ -> ())
     check "tabs: the right arrow of a browser moves the focused tab to the next" (chosen.Value = "e2" && delivered.Value = "")
 
+// ── 7c. the shell ──────────────────────────────────────────────────────────
+let shellTests () =
+    reset ()
+    let ui = mkUi ()
+    let chosen = ref ""
+    let item (id: string) (title: string) (badge: Shell.Badge option) : Shell.NavItem = { Id = id; Title = title; Icon = Empty; Hint = ""; Badge = badge }
+    let items = [ item "overview" "Overview" None; item "milling" "Milling" (Some { Count = 3; Tone = Shell.Alert }); item "alarms" "Alarms" (Some { Count = 0; Tone = Shell.Neutral }); item "trends" "Trends" (Some { Count = 142; Tone = Shell.Warn }) ]
+    let frame = { Shell.make "Cerro Alto" items "milling" (fun id -> chosen.Value <- id) with Subtitle = "Concentrator"; Header = [ { Text = "Day shift"; Tone = Shell.Neutral }; { Text = "2 unacknowledged"; Tone = Shell.Alert } ]; Left = [ { Text = "PLC running"; Tone = Shell.Good } ]; Right = [ { Text = "10:42:07"; Tone = Shell.Neutral } ] }
+    let size = Vec2.create 1280.0f 800.0f
+    // where the page is
+    let area = Shell.content frame size
+    check "shell: the page is right of the navigation and between the header and the status bar" (area.X = Shell.navWidth && area.Y = Shell.headerHeight && area.W = 1280.0f - Shell.navWidth && area.H = 800.0f - Shell.headerHeight - Shell.statusHeight)
+    let withBanner = { frame with BannerHeight = 40.0f }
+    check "shell: a banner takes its height from the page" ((Shell.content withBanner size).Y = Shell.headerHeight + 40.0f && (Shell.content withBanner size).H = area.H - 40.0f)
+    check "shell: a collapsed navigation gives the room to the page" ((Shell.content { frame with Collapsed = true } size).W = 1280.0f - Shell.navWidthCollapsed)
+    check "shell: a window smaller than the chrome leaves no negative page" (let a = Shell.content frame (Vec2.create 100.0f 50.0f) in a.W = 0.0f && a.H = 0.0f)
+    // what a screen reader gets
+    let scene = Shell.view ui "app" frame size (Text("page", Ui.textStyle ui 14.0f Theme.dark.Text))
+    let all = nodes scene
+    check "shell: the navigation is a tab list named Areas" (all |> Array.exists (fun s -> s.Id = "app/nav" && s.Role = Role.TabList && s.Name = "Areas"))
+    let tabs = all |> Array.filter (fun s -> s.Role = Role.Tab)
+    check "shell: an item with alarms says how many in its name, one without says nothing" (tabs |> Array.map (fun s -> s.Name) = [| "Overview"; "Milling, 3 alarms waiting"; "Alarms"; "Trends, 142 alarms waiting" |])
+    check "shell: only the selected item is in the order of Tab" (tabs |> Array.map (fun s -> s.Selected, s.Focusable) = [| false, false; true, true; false, false; false, false |])
+    check "shell: the page is a tab panel named after the selected item" (all |> Array.exists (fun s -> s.Id = "app/page" && s.Role = Role.TabPanel && s.Name = "Milling"))
+    check "shell: the application's name is the heading of the page" (all |> Array.exists (fun s -> s.Role = Role.Heading 1 && s.Name = "Cerro Alto"))
+    check "shell: a badge is capped" (Shell.badgeText 142 = "99+" && Shell.badgeText 7 = "7")
+    // the keyboard and the pointer
+    (find "app/nav/milling" scene).Act SemanticAction.Increment
+    check "shell: the arrow goes to the next item" (chosen.Value = "alarms")
+    (find "app/nav/milling" scene).Act SemanticAction.Decrement
+    check "shell: and to the previous" (chosen.Value = "overview")
+    (find "app/nav/milling" scene).Act SemanticAction.Last
+    check "shell: End goes to the last" (chosen.Value = "trends")
+    chosen.Value <- ""
+    (find "app/nav/milling" scene).Act SemanticAction.Activate
+    check "shell: Activate opens the item" (chosen.Value = "milling")
+    let d = Hit.Dispatcher()
+    let r = Shell.itemRect frame 3
+    let p = Vec2.create (r.X + 40.0f) (r.Y + r.H * 0.5f)
+    chosen.Value <- ""
+    d.Handle(scene, PointerMove p) |> ignore
+    d.Handle(scene, PointerDown(p, 0)) |> ignore
+    d.Handle(scene, PointerUp(p, 0)) |> ignore
+    check "shell: a click on an item opens it" (chosen.Value = "trends")
+    // a click on the page is not a click on the navigation
+    chosen.Value <- ""
+    let q = Vec2.create (area.X + 100.0f) (area.Y + 100.0f)
+    d.Handle(scene, PointerDown(q, 0)) |> ignore
+    d.Handle(scene, PointerUp(q, 0)) |> ignore
+    check "shell: a click on the page opens nothing" (chosen.Value = "")
+    // the colours of the tones are readable in both themes
+    for name, (t: Theme) in [ "dark", Theme.dark; "light", Theme.light ] do
+        for tone in [ Shell.Neutral; Shell.Good; Shell.Info; Shell.Warn; Shell.Alert ] do
+            let (fill, ink) = Shell.toneColors t tone
+            check (sprintf "shell: %s %A text %.2f : 1 on its pill (4.5)" name tone (contrast ink fill)) (contrast ink fill >= 4.5)
+
 // ── 7b. the tree ───────────────────────────────────────────────────────────
 let treeTests () =
     reset ()
@@ -596,6 +652,7 @@ let suites : Test list =
           section "Scrolling" scrollTests
           section "What changes with the clock" clockTests
           section "Tabs" tabsTests
+          section "The shell" shellTests
           section "Tree" treeTests
           section "The grid" gridTests
           section "Typed text" textTests

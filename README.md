@@ -25,6 +25,7 @@ and a widget is a function from a model and a theme to a scene.
 | `Tabs` | a strip of tabs (the panel under it is the application's) |
 | `Tree` | a tree of nodes with a level, open and closed nodes, a selection and the keys of a tree (Right opens or steps in, Left closes or steps out); it draws only the rows of its window |
 | `Grid` | a table of any size: it draws what is in the window |
+| `Shell` | the frame of an application: a header with a title and chips, a navigation of areas with a badge each (the worst alarm of an area), an alarm banner, the page, a status bar; the navigation is a tab list a keyboard and a screen reader can use |
 
 ## Build and test
 

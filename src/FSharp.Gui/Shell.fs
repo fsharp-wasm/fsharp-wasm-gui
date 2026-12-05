@@ -1,0 +1,220 @@
+namespace FSharp.Gui
+
+open FSharp.Math
+open FSharp.Graphics.Core
+open FSharp.Graphics.Primitives
+open FSharp.Graphics.Scene
+open FSharp.Graphics.SceneDsl
+
+/// The frame that an application is made in: a header with the name of the application and what the operator has to know at a glance, an optional banner under it (an alarm banner), a
+/// navigation on the left whose items can carry a count, the page, and a status bar.  It draws the frame and places the page; what is on the page, and what a click on an item does, is the
+/// application's: the control room of a plant, a software service and the workbench of a project are three applications of one shell.
+module Shell =
+
+    /// What a chip, a badge or a status item says by its colour.
+    type Tone =
+        | Neutral
+        | Good
+        | Info
+        | Warn
+        | Alert
+
+    /// A short text in a pill: the user, the shift, the state of the connection.
+    type Chip = { Text: string; Tone: Tone }
+
+    /// A count on a navigation item (the alarms of an area waiting for a person): none when the count is 0.
+    type Badge = { Count: int; Tone: Tone }
+
+    /// An item of the navigation: where it leads (`Id`), what it is called, a picture of 24 by 24 pixels, a hint of the key that opens it, and the badge it wears.
+    type NavItem = { Id: string; Title: string; Icon: Scene; Hint: string; Badge: Badge option }
+
+    type Frame =
+        { /// The name of the application.
+          Title: string
+          /// What it is working on: the plant, the workspace.
+          Subtitle: string
+          /// The mark at the left of the header, 28 by 28 pixels.
+          Brand: Scene
+          /// The pills at the right of the header.
+          Header: Chip list
+          Items: NavItem list
+          Selected: string
+          OnSelect: string -> unit
+          /// Only the pictures of the items, and their badges as dots: the page gets the room.
+          Collapsed: bool
+          /// A strip under the header, over the navigation too; `Empty` for none.
+          Banner: Scene
+          BannerHeight: float32
+          /// The status bar: what is on the left and what is on the right.
+          Left: Chip list
+          Right: Chip list }
+
+    let make (title: string) (items: NavItem list) (selected: string) (onSelect: string -> unit) : Frame =
+        { Title = title; Subtitle = ""; Brand = Empty; Header = []; Items = items; Selected = selected; OnSelect = onSelect
+          Collapsed = false; Banner = Empty; BannerHeight = 0.0f; Left = []; Right = [] }
+
+    let headerHeight : float32 = 52.0f
+    let statusHeight : float32 = 28.0f
+    let navWidth : float32 = 224.0f
+    let navWidthCollapsed : float32 = 64.0f
+    let itemHeight : float32 = 44.0f
+
+    /// Where the page is, for a window of this size.
+    let content (f: Frame) (window: Vec2) : Rect =
+        let nav = if f.Collapsed then navWidthCollapsed else navWidth
+        let top = headerHeight + f.BannerHeight
+        Rect.create nav top (max 0.0f (window.X - nav)) (max 0.0f (window.Y - top - statusHeight))
+
+    /// Where the item `i` of the navigation is.
+    let itemRect (f: Frame) (i: int) : Rect =
+        let w = if f.Collapsed then navWidthCollapsed else navWidth
+        Rect.create 0.0f (headerHeight + f.BannerHeight + 12.0f + float32 i * itemHeight) w itemHeight
+
+    let private isDark (th: Theme) : bool = int th.Background.R + int th.Background.G + int th.Background.B < 384
+
+    /// The fill of a pill of this tone, and the colour of the text on it (4.5 : 1 on each, in the dark and the light theme).
+    let toneColors (th: Theme) (t: Tone) : Color * Color =
+        let dark = isDark th
+        match t with
+        | Neutral -> th.SurfaceRaised, th.Text
+        | Good -> if dark then hex 0x14532D, hex 0xBBF7D0 else hex 0xDCFCE7, hex 0x14532D
+        | Info -> if dark then hex 0x1E3A8A, hex 0xBFDBFE else hex 0xDBEAFE, hex 0x1E3A8A
+        | Warn -> if dark then hex 0x78350F, hex 0xFDE68A else hex 0xFEF3C7, hex 0x78350F
+        | Alert -> if dark then hex 0x7F1D1D, hex 0xFECACA else hex 0xFEE2E2, hex 0x7F1D1D
+
+    /// The saturated colour of a tone: a dot, a bar, a badge.
+    let toneAccent (th: Theme) (t: Tone) : Color =
+        match t with
+        | Neutral -> th.TextMuted
+        | Good -> th.Success
+        | Info -> th.Indicator
+        | Warn -> hex 0xF59E0B
+        | Alert -> th.Danger
+
+    let private textTop (size: float32) (h: float32) : float32 = (h - size * 1.2f) * 0.5f
+
+    /// A pill with its text; its width is the width of the text and its padding.
+    let pill (ui: Ui<'m>) (c: Chip) : Scene * float32 =
+        let th = ui.Theme
+        let px = th.FontSize - 2.0f
+        let (bg, ink) = toneColors th c.Tone
+        let w = Ui.textWidth ui px c.Text + 20.0f
+        let h = 24.0f
+        Group [ rectangle { bounds 0.0f 0.0f w h; radius (h * 0.5f); fill bg }
+                shift 10.0f (textTop px h) (Text(c.Text, Ui.textStyle ui px ink)) ], w
+
+    /// Pills from the right edge toward the left.
+    let private pillsRight (ui: Ui<'m>) (rightEdge: float32) (y: float32) (chips: Chip list) : Scene =
+        let _, placed =
+            chips |> List.rev |> List.fold (fun (x, acc) c ->
+                let (s, w) = pill ui c
+                (x - w - 8.0f, shift (x - w) y s :: acc)) (rightEdge, [])
+        Group placed
+
+    /// The count of a badge as text, with a cap.
+    let badgeText (count: int) : string = if count > 99 then "99+" else string count
+
+    let private badge (ui: Ui<'m>) (b: Badge) (collapsed: bool) (itemWidth: float32) : Scene =
+        let th = ui.Theme
+        if b.Count <= 0 then Empty
+        else
+            let tint = toneAccent th b.Tone
+            let px = th.FontSize - 3.0f
+            let s = badgeText b.Count
+            let w = max 20.0f (Ui.textWidth ui px s + 12.0f)
+            let h = 18.0f
+            // dark text on the amber and the green, white on the red and the blue: whichever is at least 4.5 : 1
+            let ink = if b.Tone = Warn || b.Tone = Good then hex 0x0B1220 else hex 0xFFFFFF
+            let pillScene = Group [ rectangle { bounds 0.0f 0.0f w h; radius 9.0f; fill tint }
+                                    shift ((w - Ui.textWidth ui px s) * 0.5f) (textTop px h) (Text(s, Ui.textStyle ui px ink)) ]
+            if collapsed then shift (itemWidth - w - 6.0f) 4.0f pillScene
+            else shift (itemWidth - w - 14.0f) ((itemHeight - h) * 0.5f) pillScene
+
+    let private header (ui: Ui<'m>) (id: string) (f: Frame) (width: float32) : Scene =
+        let th = ui.Theme
+        let titlePx = th.FontSize + 4.0f
+        let titleX = 16.0f + 28.0f + 12.0f
+        let titleW = Ui.textWidth ui titlePx f.Title
+        let subtitle =
+            if f.Subtitle = "" then Empty
+            else shift (titleX + titleW + 14.0f) (textTop th.FontSize headerHeight + 1.0f) (Text(f.Subtitle, Ui.textStyle ui th.FontSize th.TextMuted))
+        Semantic(Semantics.create (id + "/header") Role.Region (f.Title + " header"),
+                 Group [ rectangle { bounds 0.0f 0.0f width headerHeight; fill th.Surface }
+                         rectangle { bounds 0.0f (headerHeight - 1.0f) width 1.0f; fill th.Border }
+                         shift 16.0f ((headerHeight - 28.0f) * 0.5f) f.Brand
+                         shift titleX (textTop titlePx headerHeight) (Semantic(Semantics.create (id + "/title") (Role.Heading 1) f.Title, Text(f.Title, Ui.textStyle ui titlePx th.Text)))
+                         subtitle
+                         pillsRight ui (width - 16.0f) ((headerHeight - 24.0f) * 0.5f) f.Header ])
+
+    let private navItem (ui: Ui<'m>) (id: string) (f: Frame) (ids: string list) (i: int) (item: NavItem) : Scene =
+        let th = ui.Theme
+        let w = if f.Collapsed then navWidthCollapsed else navWidth
+        let tid = id + "/nav/" + item.Id
+        let selected = (item.Id = f.Selected)
+        let hot = Ui.isHover ui tid
+        let go (k: int) = match List.tryItem k ids with Some target -> f.OnSelect target | None -> ()
+        let title = Text(item.Title, Ui.textStyle ui th.FontSize (if selected then th.Text else th.TextMuted))
+        let hint = if f.Collapsed || item.Hint = "" then Empty else shift (w - 14.0f - Ui.textWidth ui (th.FontSize - 3.0f) item.Hint) (textTop (th.FontSize - 3.0f) itemHeight) (Text(item.Hint, Ui.textStyle ui (th.FontSize - 3.0f) th.TextMuted))
+        let face =
+            Group [
+                rectangle { bounds 8.0f 2.0f (w - 16.0f) (itemHeight - 4.0f); radius 8.0f; fill (if selected then th.SurfaceRaised elif hot then th.Surface else Color.Transparent) }
+                (if selected then rectangle { bounds 0.0f 10.0f 3.0f (itemHeight - 20.0f); radius 1.5f; fill th.Indicator } else Empty)
+                shift (if f.Collapsed then (w - 24.0f) * 0.5f else 22.0f) ((itemHeight - 24.0f) * 0.5f) item.Icon
+                (if f.Collapsed then Empty else shift 58.0f (textTop th.FontSize itemHeight) title)
+                // a badge takes the room of the hint when there is one to show
+                (match item.Badge with
+                 | Some b when b.Count > 0 -> badge ui b f.Collapsed w
+                 | _ -> hint)
+                Ui.focusRing ui tid w itemHeight 8.0f ]
+        let act (a: SemanticAction) =
+            match a with
+            | SemanticAction.Activate -> f.OnSelect item.Id
+            | SemanticAction.Increment -> go (i + 1)
+            | SemanticAction.Decrement -> go (i - 1)
+            | SemanticAction.First -> go 0
+            | SemanticAction.Last -> go (ids.Length - 1)
+            | _ -> ()
+        let name =
+            match item.Badge with
+            | Some b when b.Count > 0 -> item.Title + ", " + string b.Count + (if b.Count = 1 then " alarm waiting" else " alarms waiting")
+            | _ -> item.Title
+        Ui.semantic ui tid Role.Tab name (fun s -> { s with Selected = selected; Focusable = selected }) act (Ui.interactive ui tid (fun () -> f.OnSelect item.Id) face)
+
+    let private navigation (ui: Ui<'m>) (id: string) (f: Frame) (height: float32) : Scene =
+        let th = ui.Theme
+        let w = if f.Collapsed then navWidthCollapsed else navWidth
+        let ids = f.Items |> List.map (fun i -> i.Id)
+        let items = f.Items |> List.mapi (fun i item -> shift 0.0f (12.0f + float32 i * itemHeight) (navItem ui id f ids i item))
+        Semantic(Semantics.create (id + "/nav") Role.TabList "Areas",
+                 Group [ rectangle { bounds 0.0f 0.0f w height; fill th.Surface }
+                         rectangle { bounds (w - 1.0f) 0.0f 1.0f height; fill th.Border }
+                         Group items ])
+
+    let private status (ui: Ui<'m>) (id: string) (f: Frame) (width: float32) : Scene =
+        let th = ui.Theme
+        let px = th.FontSize - 2.0f
+        let item (c: Chip) : Scene * float32 =
+            let w = Ui.textWidth ui px c.Text + (if c.Tone = Neutral then 0.0f else 14.0f)
+            let dot = if c.Tone = Neutral then Empty else rectangle { bounds 0.0f ((statusHeight - 8.0f) * 0.5f) 8.0f 8.0f; radius 4.0f; fill (toneAccent th c.Tone) }
+            Group [ dot; shift (if c.Tone = Neutral then 0.0f else 14.0f) (textTop px statusHeight) (Text(c.Text, Ui.textStyle ui px th.TextMuted)) ], w
+        let left, _ = f.Left |> List.fold (fun (acc, x) c -> let (s, w) = item c in (shift x 0.0f s :: acc, x + w + 20.0f)) ([], 16.0f)
+        let right, _ = f.Right |> List.rev |> List.fold (fun (acc, x) c -> let (s, w) = item c in (shift (x - w) 0.0f s :: acc, x - w - 20.0f)) ([], width - 16.0f)
+        Semantic(Semantics.create (id + "/status") Role.Region "Status",
+                 Group [ rectangle { bounds 0.0f 0.0f width statusHeight; fill th.Surface }
+                         rectangle { bounds 0.0f 0.0f width 1.0f; fill th.Border }
+                         Group left
+                         Group right ])
+
+    /// The whole window: the page is clipped to its place and is a tab panel named after the item that is selected.  The page is laid out from its own origin: its width and height are the ones of `content`.
+    let view (ui: Ui<'m>) (id: string) (f: Frame) (window: Vec2) (page: Scene) : Scene =
+        let th = ui.Theme
+        let area = content f window
+        let name = match f.Items |> List.tryFind (fun i -> i.Id = f.Selected) with Some i -> i.Title | None -> f.Title
+        let navTop = headerHeight + f.BannerHeight
+        Group [ rectangle { bounds 0.0f 0.0f window.X window.Y; fill th.Background }
+                Semantic(Semantics.create (id + "/page") Role.TabPanel name,
+                         Clip(area, shift area.X area.Y page))
+                shift 0.0f navTop (navigation ui id f (max 0.0f (window.Y - navTop - statusHeight)))
+                shift 0.0f headerHeight f.Banner
+                header ui id f window.X
+                shift 0.0f (window.Y - statusHeight) (status ui id f window.X) ]
