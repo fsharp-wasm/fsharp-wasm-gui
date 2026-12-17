@@ -198,13 +198,13 @@ module Shell =
         // a wide header puts every pill where it goes; a compact one keeps those that fit beside the name
         let limit = if compact then titleX + titleW + 12.0f else Single.NegativeInfinity
         Semantic(Semantics.create (id + "/header") Role.Region (f.Title + " header"),
-                 Group [ rectangle { bounds 0.0f 0.0f width headerHeight; fill th.Surface }
-                         rectangle { bounds 0.0f (headerHeight - 1.0f) width 1.0f; fill th.Border }
-                         (if compact then menuButton ui id f else Empty)
-                         shift brandX ((headerHeight - 28.0f) * 0.5f) f.Brand
-                         shift titleX (textTop titlePx headerHeight) (Semantic(Semantics.create (id + "/title") (Role.Heading 1) f.Title, Text(f.Title, Ui.textStyle ui titlePx th.Text)))
-                         subtitle
-                         pillsRight ui (width - 16.0f) ((headerHeight - 24.0f) * 0.5f) limit f.Header ])
+                 Group ([ rectangle { bounds 0.0f 0.0f width headerHeight; fill th.Surface }
+                          rectangle { bounds 0.0f (headerHeight - 1.0f) width 1.0f; fill th.Border } ]
+                        @ (if compact then [ menuButton ui id f ] else [])
+                        @ [ shift brandX ((headerHeight - 28.0f) * 0.5f) f.Brand
+                            shift titleX (textTop titlePx headerHeight) (Semantic(Semantics.create (id + "/title") (Role.Heading 1) f.Title, Text(f.Title, Ui.textStyle ui titlePx th.Text)))
+                            subtitle
+                            pillsRight ui (width - 16.0f) ((headerHeight - 24.0f) * 0.5f) limit f.Header ]))
 
     let private navItem (ui: Ui<'m>) (id: string) (f: Frame) (w: float32) (ids: string list) (i: int) (item: NavItem) : Scene =
         let th = ui.Theme
