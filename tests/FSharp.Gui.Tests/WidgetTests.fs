@@ -235,6 +235,26 @@ let scrollTests () =
     d.Handle(scene, PointerDown(q, 0)) |> ignore
     d.Handle(scene, PointerUp(q, 0)) |> ignore
     check "a press on the empty part of the region focuses the region" (state.Focus = Some "scroll")
+    // a finger that is pressed on what is not a widget drags the content, as far as there is some and no further
+    reset ()
+    let seen = ref -1.0f
+    let tall = rectangle { bounds 0.0f 0.0f 200.0f 400.0f; fill Theme.dark.Surface }
+    let region (off: float32) = ScrollView.viewNamed ui "scroll" "Content" { Width = 200.0f; Height = 100.0f; Offset = off; OnScroll = (fun v -> seen.Value <- v) } tall
+    let d2 = Hit.Dispatcher()
+    let drag (off: float32) (from: float32) (target: float32) =
+        let scene = region off
+        d2.Handle(scene, PointerMove(Vec2.create 50.0f from)) |> ignore
+        d2.Handle(scene, PointerDown(Vec2.create 50.0f from, 0)) |> ignore
+        d2.Handle(scene, PointerMove(Vec2.create 50.0f target)) |> ignore
+        seen.Value
+    check "scroll: dragging up by 30 pixels moves the content 30 pixels up" (drag 0.0f 80.0f 50.0f = 30.0f)
+    check "scroll: the drag follows the finger, from the offset where it began" (drag 100.0f 80.0f 50.0f = 130.0f && (d2.Handle(region 100.0f, PointerUp(Vec2.create 50.0f 50.0f, 0)) |> ignore; true))
+    check "scroll: it stops at the end of the content (400 - 100)" (drag 250.0f 90.0f 10.0f = 300.0f && (d2.Handle(region 250.0f, PointerUp(Vec2.create 50.0f 10.0f, 0)) |> ignore; true))
+    check "scroll: and at the start" (drag 10.0f 20.0f 90.0f = 0.0f && (d2.Handle(region 10.0f, PointerUp(Vec2.create 50.0f 90.0f, 0)) |> ignore; true))
+    // after the release a moving pointer scrolls nothing
+    seen.Value <- -1.0f
+    d2.Handle(region 0.0f, PointerMove(Vec2.create 50.0f 70.0f)) |> ignore
+    check "scroll: a pointer that moves over the region without being pressed does not scroll it" (seen.Value = -1.0f)
 
 /// A host that draws only what changed asks the scene whether it changes with the clock: only a caret that blinks does, and only while its field has the focus.
 let clockTests () =

@@ -284,7 +284,7 @@ module TextField =
 module ScrollView =
     type Props = { Width: float32; Height: float32; Offset: float32; OnScroll: float32 -> unit }
 
-    /// A scrollable region: wheel, and from the keyboard the arrows (36 px), Home and End once it has the focus.  `name` says
+    /// A scrollable region: the wheel, a drag of the pointer or of a finger on what is not a widget, and from the keyboard the arrows (36 px), Home and End once it has the focus.  `name` says
     /// what is in it.
     let viewNamed (ui: Ui<'m>) (id: string) (name: string) (p: Props) (content: Scene) : Scene =
         let th = ui.Theme
@@ -313,12 +313,27 @@ module ScrollView =
             | SemanticAction.First -> p.OnScroll 0.0f
             | SemanticAction.Last -> p.OnScroll maxOff
             | _ -> ()
+        // a finger (or a mouse) that is pressed on the region and moves drags the content with it.  The press and the offset it began at are kept in the handler of the frame the press was in, which the
+        // dispatcher keeps until the release; a press that a widget in the content takes (a button, a row) is that widget's and does not scroll
+        let drag : (float32 * float32) voption ref = ref ValueNone
         let reactive =
             Reactive(
                 (fun e ->
                     match e with
                     | Scroll d -> p.OnScroll (Scalar.clamp 0.0f maxOff (off - d.Y * 36.0f)); true
-                    | PointerDown(_, 0) -> ui.Send(ui.Lift(UiMsg.Focus id)); true
+                    | PointerDown(pt, 0) ->
+                        drag.Value <- ValueSome(pt.Y, off)
+                        ui.Send(ui.Lift(UiMsg.Focus id))
+                        true
+                    | PointerMove pt ->
+                        match drag.Value with
+                        | ValueSome(y0, off0) ->
+                            p.OnScroll (Scalar.clamp 0.0f maxOff (off0 - (pt.Y - y0)))
+                            true
+                        | ValueNone -> false
+                    | PointerUp _ when drag.Value.IsSome ->
+                        drag.Value <- ValueNone
+                        true
                     | _ -> false),
                 body)
         Ui.semantic ui id Role.Region name (fun s -> { s with Now = off; Min = 0.0f; Max = maxOff }) act reactive
