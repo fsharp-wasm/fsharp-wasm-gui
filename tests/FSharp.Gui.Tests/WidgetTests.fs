@@ -329,7 +329,8 @@ let shellTests () =
     let withBanner = { frame with BannerHeight = 40.0f }
     check "shell: a banner takes its height from the page" ((Shell.content withBanner size).Y = Shell.headerHeight + 40.0f && (Shell.content withBanner size).H = area.H - 40.0f)
     check "shell: a collapsed navigation gives the room to the page" ((Shell.content { frame with Collapsed = true } size).W = 1280.0f - Shell.navWidthCollapsed)
-    check "shell: a window smaller than the chrome leaves no negative page" (let a = Shell.content frame (Vec2.create 100.0f 50.0f) in a.W = 0.0f && a.H = 0.0f)
+    check "shell: a window smaller than the chrome leaves no negative page" (let a = Shell.content frame (Vec2.create 100.0f 50.0f) in a.W >= 0.0f && a.H = 0.0f)
+    check "shell: a wide window that is lower than the chrome leaves no page" (let a = Shell.content frame (Vec2.create 1280.0f 50.0f) in a.W = 1280.0f - Shell.navWidth && a.H = 0.0f)
     // what a screen reader gets
     let scene = Shell.view ui "app" frame size (Text("page", Ui.textStyle ui 14.0f Theme.dark.Text))
     let all = nodes scene
@@ -369,6 +370,111 @@ let shellTests () =
         for tone in [ Shell.Neutral; Shell.Good; Shell.Info; Shell.Warn; Shell.Alert ] do
             let (fill, ink) = Shell.toneColors t tone
             check (sprintf "shell: %s %A text %.2f : 1 on its pill (4.5)" name tone (contrast ink fill)) (contrast ink fill >= 4.5)
+
+// ── 7a. the boxes ──────────────────────────────────────────────────────────
+let boxTests () =
+    reset ()
+    let ui = mkUi ()
+    let body = rectangle { bounds 0.0f 0.0f 100.0f 40.0f; fill Theme.dark.Text }
+    let styles = [ Box.Plain; Box.Rounded; Box.Double; Box.Heavy; Box.Dashed; Box.Brackets; Box.Notched ]
+    for st in styles do
+        let p = Box.make st
+        let name = sprintf "box %A" st
+        // nothing is drawn outside the size that was asked for, and the box has exactly that size
+        let scene = Box.viewSized ui { p with Title = "Title"; Footer = "foot" } 240.0f 120.0f body
+        let b = size scene
+        check (sprintf "%s: the box is as large as it was asked to be (%.1f x %.1f)" name b.W b.H) (abs (b.W - 240.0f) < 0.6f && abs (b.H - 120.0f) < 0.6f && abs b.X < 0.6f && abs b.Y < 0.6f)
+        // the content area is inside the box, the same on both sides, and the content hugged by a box fits it
+        let area = Box.contentArea ui p 240.0f 120.0f
+        check (sprintf "%s: the content area is symmetric inside the box" name) (area.X > 0.0f && abs (area.X - (240.0f - area.X - area.W)) < 0.01f && abs (area.Y - (120.0f - area.Y - area.H)) < 0.01f)
+        let hugging = size (Box.view ui p body)
+        check (sprintf "%s: a box that hugs its content is the content and its padding on every side (%.1f x %.1f)" name hugging.W hugging.H) (abs (hugging.W - (100.0f + 2.0f * area.X)) < 0.6f && abs (hugging.H - (40.0f + 2.0f * area.X)) < 0.6f)
+        // a title is a region of the page named after it; a box without one is not
+        let titled = nodes (Box.view ui { p with Title = "Crusher 1" } body)
+        check (sprintf "%s: a title makes a region with the title as its name" name) (titled |> Array.exists (fun s -> s.Role = Role.Region && s.Name = "Crusher 1"))
+        check (sprintf "%s: a box without a title is no region" name) (nodes (Box.view ui p body) |> Array.forall (fun s -> s.Role <> Role.Region))
+        // a title and a footer take half their height above and below the line, and nothing else
+        let plain = size (Box.view ui p body)
+        let withTitle = size (Box.view ui { p with Title = "T" } body)
+        let withBoth = size (Box.view ui { p with Title = "T"; Footer = "F" } body)
+        check (sprintf "%s: a title adds the half of its height above the line" name) (withTitle.H > plain.H + 3.0f && withTitle.H < plain.H + 14.0f && withTitle.W = plain.W)
+        check (sprintf "%s: a footer adds the same below it" name) (abs (withBoth.H - withTitle.H - (withTitle.H - plain.H)) < 0.6f)
+    // what differs between the kinds
+    let hug (st: Box.Style) = size (Box.view ui (Box.make st) body)
+    check "box: a double line needs more room than a plain one (the second line and the gap)" ((hug Box.Double).W > (hug Box.Plain).W + 4.0f)
+    check "box: a heavy line needs more room than a plain one" ((hug Box.Heavy).W > (hug Box.Plain).W)
+    // the line is readable on the surface it is drawn on (WCAG 1.4.11, 3 : 1), the title on the colour behind the box (4.5 : 1)
+    for name, (t: Theme) in [ "dark", Theme.dark; "light", Theme.light ] do
+        check (sprintf "box: %s line %.2f : 1 on the fill (3)" name (contrast t.Control t.Surface)) (contrast t.Control t.Surface >= 3.0)
+        check (sprintf "box: %s title %.2f : 1 on the colour behind (4.5)" name (contrast t.Text t.Background)) (contrast t.Text t.Background >= 4.5)
+
+// ── 7a'. the compact shell ─────────────────────────────────────────────────
+let compactShellTests () =
+    reset ()
+    let ui = mkUi ()
+    let chosen = ref ""
+    let opened = ref false
+    let item (id: string) (title: string) (badge: Shell.Badge option) : Shell.NavItem = { Id = id; Title = title; Icon = Empty; Hint = ""; Badge = badge }
+    let items = [ item "overview" "Overview" None; item "milling" "Milling" (Some { Count = 3; Tone = Shell.Alert }); item "trends" "Trends" None ]
+    let frame (isOpen: bool) =
+        { Shell.make "Cerro Alto" items "overview" (fun id -> chosen.Value <- id) with
+            Subtitle = "Concentrator"; Header = [ { Text = "Day shift"; Tone = Shell.Neutral }; { Text = "3 unacknowledged"; Tone = Shell.Alert } ]
+            Left = [ { Text = "PLC running"; Tone = Shell.Good } ]; Right = [ { Text = "10:42:07"; Tone = Shell.Neutral } ]
+            DrawerOpen = isOpen; OnDrawer = (fun o -> opened.Value <- o) }
+    let phone = Vec2.create 390.0f 844.0f
+    let wide = Vec2.create 1280.0f 800.0f
+    check "compact: a window under 640 pixels is compact, one of 640 is not" (Shell.isCompact (Vec2.create 639.0f 800.0f) && not (Shell.isCompact (Vec2.create 640.0f 800.0f)))
+    // the page has the whole width, under the header, down to the bottom: there is no status bar
+    let area = Shell.content (frame false) phone
+    check "compact: the page has the whole width and the height below the header" (area.X = 0.0f && area.Y = Shell.headerHeight && area.W = 390.0f && area.H = 844.0f - Shell.headerHeight)
+    check "compact: a banner takes its height from the page" ((Shell.content { frame false with BannerHeight = 36.0f } phone).H = area.H - 36.0f)
+    check "compact: the wide frame is what it was" (let a = Shell.content (frame false) wide in a.X = Shell.navWidth && a.W = 1280.0f - Shell.navWidth && a.H = 800.0f - Shell.headerHeight - Shell.statusHeight)
+    // what a screen reader gets: a button named Menu, whether it is open, and no navigation until it is
+    let closed = nodes (Shell.view ui "app" (frame false) phone Empty)
+    check "compact: the menu is a button named Menu that says it is closed" (closed |> Array.exists (fun s -> s.Id = "app/menu" && s.Role = Role.Button && s.Name = "Menu" && s.Expanded = ValueSome false))
+    check "compact: the navigation is not in the scene while the drawer is closed" (closed |> Array.forall (fun s -> s.Role <> Role.Tab && s.Role <> Role.TabList))
+    check "compact: the status bar is not there" (closed |> Array.forall (fun s -> s.Id <> "app/status"))
+    let openScene = Shell.view ui "app" (frame true) phone Empty
+    let openNodes = nodes openScene
+    check "compact: the open drawer is a region named Navigation with the items in it" (openNodes |> Array.exists (fun s -> s.Id = "app/drawer" && s.Name = "Navigation") && (openNodes |> Array.filter (fun s -> s.Role = Role.Tab) |> Array.length) = 3)
+    check "compact: the menu says it is open" (openNodes |> Array.exists (fun s -> s.Id = "app/menu" && s.Expanded = ValueSome true))
+    check "compact: the wide frame has no menu button" (nodes (Shell.view ui "app" (frame false) wide Empty) |> Array.forall (fun s -> s.Id <> "app/menu"))
+    // the targets are what a finger hits
+    check "compact: the menu button is a target of 44 pixels" (Shell.menuRect.W >= 44.0f && Shell.menuRect.H >= 44.0f)
+    check "compact: an item of the drawer is a target of 44 pixels" ((Shell.drawerItemRect phone 0).H >= 44.0f)
+    check "compact: the drawer leaves a strip of the page to tap on" (Shell.drawerWidth phone <= 390.0f - 56.0f)
+    // the pointer: the menu opens it, an item chooses and closes, a tap beside the drawer closes it, a tap on the drawer does not
+    let d = Hit.Dispatcher()
+    let tap (scene: Scene) (p: Vec2) =
+        d.Handle(scene, PointerMove p) |> ignore
+        d.Handle(scene, PointerDown(p, 0)) |> ignore
+        d.Handle(scene, PointerUp(p, 0)) |> ignore
+    let centre (r: Rect) = Vec2.create (r.X + r.W * 0.5f) (r.Y + r.H * 0.5f)
+    tap (Shell.view ui "app" (frame false) phone Empty) (centre Shell.menuRect)
+    check "compact: a tap on the menu button opens the drawer" opened.Value
+    opened.Value <- true
+    tap (Shell.view ui "app" (frame true) phone Empty) (centre Shell.menuRect)
+    check "compact: and a second tap closes it" (not opened.Value)
+    opened.Value <- true; chosen.Value <- ""
+    tap (Shell.view ui "app" (frame true) phone Empty) (centre (Shell.drawerItemRect phone 1))
+    check "compact: a tap on an item chooses it" (chosen.Value = "milling")
+    check "compact: and closes the drawer" (not opened.Value)
+    opened.Value <- true; chosen.Value <- ""
+    tap (Shell.view ui "app" (frame true) phone Empty) (Vec2.create 370.0f 500.0f)
+    check "compact: a tap on the page beside the drawer closes it" (not opened.Value)
+    check "compact: and chooses nothing" (chosen.Value = "")
+    opened.Value <- true
+    tap (Shell.view ui "app" (frame true) phone Empty) (Vec2.create 150.0f 700.0f)
+    check "compact: a tap on the drawer where there is nothing does not close it" opened.Value
+    // the keyboard
+    opened.Value <- true
+    check "compact: Escape closes an open drawer and the key is taken" (Shell.key (frame true) "Escape" && not opened.Value)
+    opened.Value <- false
+    check "compact: Escape with the drawer closed is left to the application" (not (Shell.key (frame false) "Escape") && not opened.Value)
+    check "compact: another key is left to the application" (not (Shell.key (frame true) "Enter"))
+    // the pills that do not fit beside the name are left out, so that nothing reaches past the window
+    check "compact: the header of a narrow phone is not wider than the window" ((size (Shell.view ui "app" (frame false) (Vec2.create 320.0f 568.0f) Empty)).W <= 320.0f + 0.6f)
+    check "compact: the scene of a phone is as large as the phone" (let b = size (Shell.view ui "app" (frame true) phone Empty) in abs (b.W - 390.0f) < 0.6f && abs (b.H - 844.0f) < 0.6f)
 
 // ── 7b. the tree ───────────────────────────────────────────────────────────
 let treeTests () =
@@ -653,6 +759,8 @@ let suites : Test list =
           section "What changes with the clock" clockTests
           section "Tabs" tabsTests
           section "The shell" shellTests
+          section "The compact shell" compactShellTests
+          section "Boxes" boxTests
           section "Tree" treeTests
           section "The grid" gridTests
           section "Typed text" textTests

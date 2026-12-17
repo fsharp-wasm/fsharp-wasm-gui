@@ -1,5 +1,6 @@
 namespace FSharp.Gui
 
+open System
 open FSharp.Math
 open FSharp.Graphics.Core
 open FSharp.Graphics.Primitives
@@ -47,11 +48,14 @@ module Shell =
           BannerHeight: float32
           /// The status bar: what is on the left and what is on the right.
           Left: Chip list
-          Right: Chip list }
+          Right: Chip list
+          /// On a narrow window (see `compactBelow`) the navigation is a drawer that the menu button opens: whether it is open, and what opening and closing it does.
+          DrawerOpen: bool
+          OnDrawer: bool -> unit }
 
     let make (title: string) (items: NavItem list) (selected: string) (onSelect: string -> unit) : Frame =
         { Title = title; Subtitle = ""; Brand = Empty; Header = []; Items = items; Selected = selected; OnSelect = onSelect
-          Collapsed = false; Banner = Empty; BannerHeight = 0.0f; Left = []; Right = [] }
+          Collapsed = false; Banner = Empty; BannerHeight = 0.0f; Left = []; Right = []; DrawerOpen = false; OnDrawer = ignore }
 
     let headerHeight : float32 = 52.0f
     let statusHeight : float32 = 28.0f
@@ -59,16 +63,43 @@ module Shell =
     let navWidthCollapsed : float32 = 64.0f
     let itemHeight : float32 = 44.0f
 
+    /// A window narrower than this is a phone held upright: the navigation is a drawer, the status bar is in it, and the page has the whole width.
+    let compactBelow : float32 = 640.0f
+
+    let isCompact (window: Vec2) : bool = window.X < compactBelow
+
+    /// The menu button of the compact header: a target of 44 by 44 pixels, the least that a finger hits.
+    let menuSize : float32 = 44.0f
+
+    /// The width of the drawer: the navigation, and a strip of the page left to tap on to close it.
+    let drawerWidth (window: Vec2) : float32 = min 288.0f (max 0.0f (window.X - 56.0f))
+
     /// Where the page is, for a window of this size.
     let content (f: Frame) (window: Vec2) : Rect =
-        let nav = if f.Collapsed then navWidthCollapsed else navWidth
         let top = headerHeight + f.BannerHeight
-        Rect.create nav top (max 0.0f (window.X - nav)) (max 0.0f (window.Y - top - statusHeight))
+        if isCompact window then Rect.create 0.0f top window.X (max 0.0f (window.Y - top))
+        else
+            let nav = if f.Collapsed then navWidthCollapsed else navWidth
+            Rect.create nav top (max 0.0f (window.X - nav)) (max 0.0f (window.Y - top - statusHeight))
 
-    /// Where the item `i` of the navigation is.
+    /// Where the item `i` of the navigation is, in a wide window.
     let itemRect (f: Frame) (i: int) : Rect =
         let w = if f.Collapsed then navWidthCollapsed else navWidth
         Rect.create 0.0f (headerHeight + f.BannerHeight + 12.0f + float32 i * itemHeight) w itemHeight
+
+    /// Where the item `i` is in the drawer of a compact window (the drawer starts at the top of the window and below its own header).
+    let drawerItemRect (window: Vec2) (i: int) : Rect =
+        Rect.create 0.0f (headerHeight + 12.0f + float32 i * itemHeight) (drawerWidth window) itemHeight
+
+    /// Where the menu button is.
+    let menuRect : Rect = Rect.create 4.0f ((headerHeight - menuSize) * 0.5f) menuSize menuSize
+
+    /// What the key does to a frame: Escape closes the drawer.  True when it did; an application calls it with the keys that the toolkit does not take itself.
+    let key (f: Frame) (k: string) : bool =
+        if k = "Escape" && f.DrawerOpen then
+            f.OnDrawer false
+            true
+        else false
 
     let private isDark (th: Theme) : bool = int th.Background.R + int th.Background.G + int th.Background.B < 384
 
@@ -103,12 +134,12 @@ module Shell =
         Group [ rectangle { bounds 0.0f 0.0f w h; radius (h * 0.5f); fill bg }
                 shift 10.0f (textTop px h) (Text(c.Text, Ui.textStyle ui px ink)) ], w
 
-    /// Pills from the right edge toward the left.
-    let private pillsRight (ui: Ui<'m>) (rightEdge: float32) (y: float32) (chips: Chip list) : Scene =
+    /// Pills from the right edge toward the left; one that would reach past `limit` is left out.
+    let private pillsRight (ui: Ui<'m>) (rightEdge: float32) (y: float32) (limit: float32) (chips: Chip list) : Scene =
         let _, placed =
             chips |> List.rev |> List.fold (fun (x, acc) c ->
                 let (s, w) = pill ui c
-                (x - w - 8.0f, shift (x - w) y s :: acc)) (rightEdge, [])
+                if x - w < limit then (x, acc) else (x - w - 8.0f, shift (x - w) y s :: acc)) (rightEdge, [])
         Group placed
 
     /// The count of a badge as text, with a cap.
@@ -130,25 +161,53 @@ module Shell =
             if collapsed then shift (itemWidth - w - 6.0f) 4.0f pillScene
             else shift (itemWidth - w - 14.0f) ((itemHeight - h) * 0.5f) pillScene
 
-    let private header (ui: Ui<'m>) (id: string) (f: Frame) (width: float32) : Scene =
+    /// The menu button of the compact header: three bars, a target of 44 by 44 pixels.  It names the drawer it opens and says whether it is open.
+    let private menuButton (ui: Ui<'m>) (id: string) (f: Frame) : Scene =
+        let th = ui.Theme
+        let tid = id + "/menu"
+        let focusMenu () = Ui.focusOn ui tid
+        let focusSelected () = Ui.focusOn ui (id + "/nav/" + f.Selected)
+        let toggle () =
+            if f.DrawerOpen then
+                f.OnDrawer false
+                focusMenu ()
+            else
+                f.OnDrawer true
+                focusSelected ()
+        let bar (k: int) = rectangle { bounds 13.0f (14.0f + float32 k * 8.0f) 18.0f 2.0f; radius 1.0f; fill th.Text }
+        let face =
+            Group [ rectangle { bounds 0.0f 0.0f menuSize menuSize; radius 8.0f; fill (if Ui.isHover ui tid then th.SurfaceRaised else Color.Transparent) }
+                    Group [ bar 0; bar 1; bar 2 ]
+                    Ui.focusRing ui tid menuSize menuSize 8.0f ]
+        let act (a: SemanticAction) =
+            match a with
+            | SemanticAction.Activate -> toggle ()
+            | SemanticAction.Dismiss -> if f.DrawerOpen then f.OnDrawer false
+            | _ -> ()
+        shift menuRect.X menuRect.Y (Ui.semantic ui tid Role.Button "Menu" (fun s -> { s with Expanded = ValueSome f.DrawerOpen }) act (Ui.interactive ui tid toggle face))
+
+    let private header (ui: Ui<'m>) (id: string) (f: Frame) (width: float32) (compact: bool) : Scene =
         let th = ui.Theme
         let titlePx = th.FontSize + 4.0f
-        let titleX = 16.0f + 28.0f + 12.0f
+        let brandX = if compact then menuRect.X + menuSize + 4.0f else 16.0f
+        let titleX = brandX + 28.0f + 12.0f
         let titleW = Ui.textWidth ui titlePx f.Title
         let subtitle =
-            if f.Subtitle = "" then Empty
+            if f.Subtitle = "" || compact then Empty
             else shift (titleX + titleW + 14.0f) (textTop th.FontSize headerHeight + 1.0f) (Text(f.Subtitle, Ui.textStyle ui th.FontSize th.TextMuted))
+        // a wide header puts every pill where it goes; a compact one keeps those that fit beside the name
+        let limit = if compact then titleX + titleW + 12.0f else Single.NegativeInfinity
         Semantic(Semantics.create (id + "/header") Role.Region (f.Title + " header"),
                  Group [ rectangle { bounds 0.0f 0.0f width headerHeight; fill th.Surface }
                          rectangle { bounds 0.0f (headerHeight - 1.0f) width 1.0f; fill th.Border }
-                         shift 16.0f ((headerHeight - 28.0f) * 0.5f) f.Brand
+                         (if compact then menuButton ui id f else Empty)
+                         shift brandX ((headerHeight - 28.0f) * 0.5f) f.Brand
                          shift titleX (textTop titlePx headerHeight) (Semantic(Semantics.create (id + "/title") (Role.Heading 1) f.Title, Text(f.Title, Ui.textStyle ui titlePx th.Text)))
                          subtitle
-                         pillsRight ui (width - 16.0f) ((headerHeight - 24.0f) * 0.5f) f.Header ])
+                         pillsRight ui (width - 16.0f) ((headerHeight - 24.0f) * 0.5f) limit f.Header ])
 
-    let private navItem (ui: Ui<'m>) (id: string) (f: Frame) (ids: string list) (i: int) (item: NavItem) : Scene =
+    let private navItem (ui: Ui<'m>) (id: string) (f: Frame) (w: float32) (ids: string list) (i: int) (item: NavItem) : Scene =
         let th = ui.Theme
-        let w = if f.Collapsed then navWidthCollapsed else navWidth
         let tid = id + "/nav/" + item.Id
         let selected = (item.Id = f.Selected)
         let hot = Ui.isHover ui tid
@@ -180,11 +239,10 @@ module Shell =
             | _ -> item.Title
         Ui.semantic ui tid Role.Tab name (fun s -> { s with Selected = selected; Focusable = selected }) act (Ui.interactive ui tid (fun () -> f.OnSelect item.Id) face)
 
-    let private navigation (ui: Ui<'m>) (id: string) (f: Frame) (height: float32) : Scene =
+    let private navigation (ui: Ui<'m>) (id: string) (f: Frame) (w: float32) (height: float32) : Scene =
         let th = ui.Theme
-        let w = if f.Collapsed then navWidthCollapsed else navWidth
         let ids = f.Items |> List.map (fun i -> i.Id)
-        let items = f.Items |> List.mapi (fun i item -> shift 0.0f (12.0f + float32 i * itemHeight) (navItem ui id f ids i item))
+        let items = f.Items |> List.mapi (fun i item -> shift 0.0f (12.0f + float32 i * itemHeight) (navItem ui id f w ids i item))
         Semantic(Semantics.create (id + "/nav") Role.TabList "Areas",
                  Group [ rectangle { bounds 0.0f 0.0f w height; fill th.Surface }
                          rectangle { bounds (w - 1.0f) 0.0f 1.0f height; fill th.Border }
@@ -205,16 +263,44 @@ module Shell =
                          Group left
                          Group right ])
 
+    /// The drawer of a compact window, under the header (whose menu button stays where it is and closes it): a scrim over the page that closes it on a tap, and the navigation with the status of the
+    /// plant at its foot.  A choice closes it.
+    let private drawer (ui: Ui<'m>) (id: string) (f: Frame) (window: Vec2) : Scene =
+        let th = ui.Theme
+        let w = drawerWidth window
+        let height = max 0.0f (window.Y - headerHeight)
+        let close () =
+            f.OnDrawer false
+            Ui.focusOn ui (id + "/menu")
+        let inDrawer = { f with Collapsed = false; OnSelect = (fun target -> f.OnSelect target; close ()) }
+        let chips = f.Left @ f.Right
+        let status = chips |> List.mapi (fun k c -> shift 16.0f (height - 16.0f - 24.0f - float32 (chips.Length - 1 - k) * 32.0f) (fst (pill ui c)))
+        let scrim = Ui.interactive ui (id + "/scrim") close (rectangle { bounds 0.0f 0.0f window.X height; fill (Color.rgba 0uy 0uy 0uy 150uy) })
+        shift 0.0f headerHeight
+            (Semantic(Semantics.create (id + "/drawer") Role.Region "Navigation",
+                      Group [ scrim
+                              navigation ui id inDrawer w height
+                              Group status ]))
+
     /// The whole window: the page is clipped to its place and is a tab panel named after the item that is selected.  The page is laid out from its own origin: its width and height are the ones of `content`.
+    /// A window narrower than `compactBelow` gets the compact frame: a menu button instead of the navigation, which opens as a drawer over the page, and no status bar (its chips are at the foot of the drawer).
     let view (ui: Ui<'m>) (id: string) (f: Frame) (window: Vec2) (page: Scene) : Scene =
         let th = ui.Theme
+        let compact = isCompact window
         let area = content f window
         let name = match f.Items |> List.tryFind (fun i -> i.Id = f.Selected) with Some i -> i.Title | None -> f.Title
         let navTop = headerHeight + f.BannerHeight
-        Group [ rectangle { bounds 0.0f 0.0f window.X window.Y; fill th.Background }
-                Semantic(Semantics.create (id + "/page") Role.TabPanel name,
-                         Clip(area, shift area.X area.Y page))
-                shift 0.0f navTop (navigation ui id f (max 0.0f (window.Y - navTop - statusHeight)))
-                shift 0.0f headerHeight f.Banner
-                header ui id f window.X
-                shift 0.0f (window.Y - statusHeight) (status ui id f window.X) ]
+        let wide =
+            if compact then []
+            else
+                [ shift 0.0f navTop (navigation ui id f (if f.Collapsed then navWidthCollapsed else navWidth) (max 0.0f (window.Y - navTop - statusHeight)))
+                  shift 0.0f headerHeight f.Banner
+                  header ui id f window.X false
+                  shift 0.0f (window.Y - statusHeight) (status ui id f window.X) ]
+        let narrow =
+            if compact then [ shift 0.0f headerHeight f.Banner; header ui id f window.X true; (if f.DrawerOpen then drawer ui id f window else Empty) ]
+            else []
+        Group ([ rectangle { bounds 0.0f 0.0f window.X window.Y; fill th.Background }
+                 Semantic(Semantics.create (id + "/page") Role.TabPanel name,
+                          Clip(area, shift area.X area.Y page)) ]
+               @ wide @ narrow)

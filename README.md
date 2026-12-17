@@ -25,7 +25,8 @@ and a widget is a function from a model and a theme to a scene.
 | `Tabs` | a strip of tabs (the panel under it is the application's) |
 | `Tree` | a tree of nodes with a level, open and closed nodes, a selection and the keys of a tree (Right opens or steps in, Left closes or steps out); it draws only the rows of its window |
 | `Grid` | a table of any size: it draws what is in the window |
-| `Shell` | the frame of an application: a header with a title and chips, a navigation of areas with a badge each (the worst alarm of an area), an alarm banner, the page, a status bar; the navigation is a tab list a keyboard and a screen reader can use |
+| `Shell` | the frame of an application: a header with a title and chips, a navigation of areas with a badge each (the worst alarm of an area), an alarm banner, the page, a status bar; the navigation is a tab list a keyboard and a screen reader can use; under 640 pixels it is compact: a menu button and a drawer instead of the navigation, the status chips at the foot of the drawer, targets of 44 pixels |
+| `Box` | the boxes of a terminal UI (Amano.Tui `Block`): plain, rounded, double, heavy, dashed, corner brackets and notched lines, with a title and a footer that sit in the line and cut it |
 
 ## Build and test
 
