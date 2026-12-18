@@ -880,6 +880,49 @@ let propertiesTests () =
     let big = Label.viewSized ui Label.Body (ValueSome 40.0f) "Hello"
     check "properties: a label of its own font size is taller than the body text" ((size big).H > (size (Label.view ui Label.Body "Hello")).H + 10.0f)
 
+type private Counter = { Count: int; Window: Vec2; Asking: bool }
+type private CounterMsg = Inc | Ask | Done | Resized of Vec2 | Gui of UiMsg
+
+let hostTests () =
+    let program : Program<Counter, CounterMsg> =
+        { Update =
+            (fun m msg ->
+                match msg with
+                | Inc -> { m with Count = m.Count + 1 }
+                | Ask -> { m with Asking = true }
+                | Done -> { m with Asking = false }
+                | Resized s -> { m with Window = s }
+                | Gui _ -> m)
+          Lift = Gui
+          Unlift = (function Gui u -> Some u | _ -> None)
+          Focus = (fun before after -> if not before.Asking && after.Asking then Some "answer" elif before.Asking && not after.Asking then Some "list" else None)
+          Theme = (fun size -> if size.X < 400.0f then Theme.touch Theme.dark else Theme.dark)
+          Fit = (fun size m -> if size.X <> m.Window.X || size.Y <> m.Window.Y then Some(Resized size) else None)
+          View = (fun ui _ m -> Label.view ui Label.Body (string m.Count)) }
+    let mutable now = 0.0
+    let clock () = now <- now + 2.0; now
+    let host = Host<Counter, CounterMsg>(TextEngine.approximate, program, { Count = 0; Window = Vec2.zero; Asking = false }, clock)
+    host.Dispatch Inc
+    host.Dispatch Inc
+    check "host: a message is handled at once, and counted" (host.Model.Count = 2 && host.Version = 2)
+    check "host: what a message cost is what the clock says" (host.LastUpdateMs = 2.0)
+    host.Dispatch(Gui(UiMsg.Focus "a"))
+    host.Dispatch(Gui(UiMsg.Hover "b"))
+    check "host: the toolkit's messages move the state of the pointer and the focus, which the host holds" (host.State.Focus = Some "a" && host.State.Hover = Some "b")
+    host.Dispatch Ask
+    check "host: a model that changed its mode is asked where the focus goes, and it goes there" (host.State.Focus = Some "answer")
+    host.Dispatch Done
+    check "host: and where it goes when the mode is over" (host.State.Focus = Some "list")
+    host.Dispatch Inc
+    check "host: a message that changes no mode leaves the focus alone" (host.State.Focus = Some "list")
+    let size = Vec2.create 800.0f 600.0f
+    host.Build(0.0f, size) |> ignore
+    check "host: a window of another size is told to the model before the scene is built" (host.Model.Window = size && host.Version = 8)
+    host.Build(0.0f, size) |> ignore
+    check "host: and only once" (host.Version = 8)
+    let scene = host.Build(0.0f, Vec2.create 360.0f 640.0f)
+    check "host: the theme is the program's for the size of the window (a touch theme for a phone)" (host.Model.Window.X = 360.0f && (match Resolve.bounds (Resolve.resolve TextEngine.approximate 10000.0f scene) with Some b -> b.H > 0.0f | None -> false))
+
 let suites : Test list =
     [ testList "Widgets"
         [ section "Theme contrast" contrastTests
@@ -898,4 +941,5 @@ let suites : Test list =
           section "Tree" treeTests
           section "The grid" gridTests
           section "Typed text" textTests
+          section "The host" hostTests
           section "Property widgets" propertiesTests ] ]
