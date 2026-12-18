@@ -372,6 +372,20 @@ let toolbarTests () =
     let ui2 = { mkUi () with State = { UiState.empty with Focus = Some "tools/up" } }
     let moved = nodes (Toolbar.view ui2 "tools" "Projects" entries) |> Array.filter (fun s -> s.Role = Role.Button)
     check "toolbar: the tool that has the focus is the one in the order of Tab" (moved |> Array.map (fun s -> s.Focusable) = [| false; false; true; false |])
+    // the arrows of a keyboard reach a focused tool through the toolkit's key handling, and a button outside a toolbar keeps its arrows for the application
+    reset ()
+    let keyed (focus: string) (k: string) =
+        state <- { UiState.empty with Focus = Some focus }
+        let ui3 = mkUi ()
+        let delivered = ref ""
+        let both = Group [ Toolbar.view ui3 "tools" "Projects" entries; Button.view ui3 "save" (Button.make "Save" ignore) ]
+        (match Ui.root ui3 (fun key -> delivered.Value <- key) both with Reactive(h, _) -> h (KeyDown k) |> ignore | _ -> ())
+        state.Focus, delivered.Value
+    check "toolbar: the right arrow of a browser moves the focus to the next tool" (keyed "tools/new" "ArrowRight" = (Some "tools/up", ""))
+    check "toolbar: the left arrow moves it back" (keyed "tools/down" "ArrowLeft" = (Some "tools/up", ""))
+    check "toolbar: Home and End go to the ends" (fst (keyed "tools/up" "Home") = Some "tools/new" && fst (keyed "tools/up" "End") = Some "tools/down")
+    check "toolbar: a button that is not in a toolbar leaves its arrows to the application" (keyed "save" "ArrowRight" = (Some "save", "Right"))
+    reset ()
     // the places
     let placed = Toolbar.layout ui entries
     let side = Toolbar.toolSize ui

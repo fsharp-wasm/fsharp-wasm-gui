@@ -161,6 +161,11 @@ module Ui =
             | Some s when not s.Disabled -> s.Act a; true
             | _ -> false
         let isRole (r: Role) = match focused with Some s -> s.Role = r | None -> false
+        // a button of a toolbar: its id is the toolbar's id and its own (`Toolbar.view`, as the nodes of a tree and the tabs of a strip are named); Left and Right walk the tools, as the arrows walk a strip of tabs
+        let inToolbar =
+            match focused with
+            | Some s when s.Role = Role.Button -> nodes |> Array.exists (fun t -> t.Role = Role.Toolbar && s.Id.StartsWith(t.Id + "/"))
+            | _ -> false
         match key with
         | "Tab" when order.Length > 0 ->
             let n = order.Length
@@ -179,10 +184,12 @@ module Ui =
         | "Up" when isRole Role.TreeItem -> act SemanticAction.Decrement
         | "Right" when isRole Role.TreeItem -> act SemanticAction.Expand
         | "Left" when isRole Role.TreeItem -> act SemanticAction.Collapse
+        | "Left" when inToolbar -> act SemanticAction.Decrement
+        | "Right" when inToolbar -> act SemanticAction.Increment
         | "Left" | "Down" -> if isRole Role.Slider || isRole Role.ComboBox || isRole Role.Region || isRole Role.Tab then act SemanticAction.Decrement else false
         | "Right" | "Up" -> if isRole Role.Slider || isRole Role.ComboBox || isRole Role.Region || isRole Role.Tab then act SemanticAction.Increment else false
-        | "Home" -> if isRole Role.Slider || isRole Role.Region || isRole Role.Tab || isRole Role.TreeItem then act SemanticAction.First else false
-        | "End" -> if isRole Role.Slider || isRole Role.Region || isRole Role.Tab || isRole Role.TreeItem then act SemanticAction.Last else false
+        | "Home" -> if isRole Role.Slider || isRole Role.Region || isRole Role.Tab || isRole Role.TreeItem || inToolbar then act SemanticAction.First else false
+        | "End" -> if isRole Role.Slider || isRole Role.Region || isRole Role.Tab || isRole Role.TreeItem || inToolbar then act SemanticAction.Last else false
         | "Escape" ->
             match focused with
             | Some s when s.Expanded = ValueSome true -> act SemanticAction.Dismiss
