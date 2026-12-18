@@ -437,6 +437,11 @@ let shellTests () =
     check "shell: the page is a tab panel named after the selected item" (all |> Array.exists (fun s -> s.Id = "app/page" && s.Role = Role.TabPanel && s.Name = "Milling"))
     check "shell: the application's name is the heading of the page" (all |> Array.exists (fun s -> s.Role = Role.Heading 1 && s.Name = "Cerro Alto"))
     check "shell: a badge is capped" (Shell.badgeText 142 = "99+" && Shell.badgeText 7 = "7")
+    // a message is announced politely; the chips of the status bar (a clock) are not
+    let announced (f: Shell.Frame) (w: Vec2) = nodes (Shell.view ui "app" f w Empty) |> Array.filter (fun s -> s.Live <> Live.Off)
+    check "shell: the live region is there before there is anything to say, and it is polite" (announced frame size |> Array.map (fun s -> s.Id, s.Name, s.Live) = [| "app/announce", "", Live.Polite |])
+    check "shell: a message is what the live region says" (announced { frame with Announce = "Saved" } size |> Array.map (fun s -> s.Name) = [| "Saved" |])
+    check "shell: the live region is there on a phone too, where there is no status bar" (announced { frame with Announce = "Saved" } (Vec2.create 390.0f 844.0f) |> Array.map (fun s -> s.Name) = [| "Saved" |])
     // the keyboard and the pointer
     (find "app/nav/milling" scene).Act SemanticAction.Increment
     check "shell: the arrow goes to the next item" (chosen.Value = "alarms")
