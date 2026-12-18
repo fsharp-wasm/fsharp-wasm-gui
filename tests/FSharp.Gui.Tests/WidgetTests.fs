@@ -794,6 +794,15 @@ let gridTests () =
     check "grid: a click on a row that is not a total selects it in the column that is selected" (shown.Value.Selected = Some(1, 2))
     click 300.0f 10.0f
     check "grid: a click on the header of a column that is a total folds or opens it (column 0 is one)" (log.Value = "col 0")
+    // sorting: the header of a column that is no total says so, and the column that is sorted by is marked
+    let sorted = ref -1
+    let plain = Grid.viewSorted (mkUi ()) "grid" "Ledger" None (fun c -> sorted.Value <- c) (props (sel 4 2))
+    let marked = Grid.viewSorted (mkUi ()) "grid" "Ledger" (Some(1, true)) ignore (props (sel 4 2))
+    let d2 = Hit.Dispatcher()
+    d2.Handle(plain, PointerMove(at 420.0f 10.0f)) |> ignore
+    d2.Handle(plain, PointerDown(at 420.0f 10.0f, 0)) |> ignore
+    check "grid: a press on the header of a column that is no total is told to onSort, with its place (column 1)" (sorted.Value = 1)
+    check "grid: the column that is sorted by is marked in its header, and a grid without a sort draws what it drew" (countNodes marked > countNodes plain && countNodes (Grid.view (mkUi ()) "grid" "Ledger" (props (sel 4 2))) = countNodes plain)
     // the wheel
     d.Handle(scene, PointerMove(at 300.0f 100.0f)) |> ignore
     d.Handle(scene, Scroll(at 0.0f 3.0f)) |> ignore

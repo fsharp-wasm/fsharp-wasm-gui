@@ -138,10 +138,18 @@ module Grid =
             else Vec2.create (x + 1.0f) (y - 4.0f), Vec2.create (x + 5.0f) y, Vec2.create (x + 1.0f) (y + 4.0f)
         Group [ Shape(Path(LineSdf(a, b, 1.6f), Solid color, None, None)); Shape(Path(LineSdf(b, c, 1.6f), Solid color, None, None)) ]
 
+    /// The mark of the column the rows are sorted by: a chevron that points up when the rows go up.
+    let private chevron (up: bool) (color: Color) (x: float32) (y: float32) : Scene =
+        let a, b, c =
+            if up then Vec2.create x (y + 2.0f), Vec2.create (x + 4.0f) (y - 2.0f), Vec2.create (x + 8.0f) (y + 2.0f)
+            else Vec2.create x (y - 2.0f), Vec2.create (x + 4.0f) (y + 2.0f), Vec2.create (x + 8.0f) (y - 2.0f)
+        Group [ Shape(Path(LineSdf(a, b, 1.6f), Solid color, None, None)); Shape(Path(LineSdf(b, c, 1.6f), Solid color, None, None)) ]
+
     let private hint = "Arrow keys move, Enter opens the cell, Space opens or folds the row, Shift and Space the column."
 
     /// The grid, as a region named `name` whose value is the selected cell.  Place it where it is to be; `p.Frame.Width` and `Height` are its size.
-    let view (ui: Ui<'m>) (id: string) (name: string) (p: Props<'m>) : Scene =
+    /// `sort` is the column the rows are sorted by (its place, and whether they go up), marked in its header; a press on the header of a column that is no total is told to `onSort`.
+    let viewSorted (ui: Ui<'m>) (id: string) (name: string) (sort: (int * bool) option) (onSort: int -> unit) (p: Props<'m>) : Scene =
         let th = ui.Theme
         let f = p.Frame
         let m = f.Metrics
@@ -210,6 +218,8 @@ module Grid =
                     if line.Group then yield rectangle { bounds x 0.0f m.ColWidth m.HeaderHeight; fill quiet }
                     if c0 + j = selCol then yield rectangle { bounds x 0.0f m.ColWidth m.HeaderHeight; fill tint }
                     if line.Group then yield caret line.Open th.Text (x + 8.0f) (m.HeaderHeight * 0.5f)
+                    let sortedUp = (match sort with Some(sc, up) when sc = c0 + j -> ValueSome up | _ -> ValueNone)
+                    if sortedUp.IsSome then yield chevron sortedUp.Value th.Text (x + 8.0f) (m.HeaderHeight * 0.5f)
                     let hy = (m.HeaderHeight - fs * 1.2f) * 0.5f
                     yield shift (x + 24.0f) hy (Clip(Rect.create 0.0f 0.0f (m.ColWidth - 32.0f) lineH, Text(line.Label, right th.Text)))
                     yield rectangle { bounds (x + m.ColWidth - 1.0f) 0.0f 1.0f m.HeaderHeight; fill th.Border }
@@ -267,7 +277,7 @@ module Grid =
                  | InRowHeader r ->
                     if (p.Row r).Group then p.OnToggleRow r
                     else p.OnState(reveal f r (max 0 selCol) { s with Selected = Some(r, max 0 selCol) })
-                 | InColHeader c -> if (p.Col c).Group then p.OnToggleCol c
+                 | InColHeader c -> if (p.Col c).Group then p.OnToggleCol c else onSort c
                  | Corner | Outside -> ())
                 true
             | _ -> false
@@ -282,3 +292,6 @@ module Grid =
         // the area the region answers for is below what is drawn, as in a scroll view
         let reactive = Reactive(handle, drawn)
         Ui.semantic ui id Role.Grid name (fun sem -> { sem with Value = describe; Description = hint }) act reactive
+
+    /// The grid without a sort.
+    let view (ui: Ui<'m>) (id: string) (name: string) (p: Props<'m>) : Scene = viewSorted ui id name None ignore p
