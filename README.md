@@ -23,6 +23,7 @@ and a widget is a function from a model and a theme to a scene.
 | `Label`, `Divider`, `Panel`, `Button`, `CheckBox`, `Toggle`, `ProgressBar`, `Slider`, `TextField`, `ScrollView`, `Dropdown` | the controls |
 | `Properties` | the rows of an inspector: a number with a step, a choice, a colour of a palette, an angle, a section |
 | `Tabs` | a strip of tabs (the panel under it is the application's) |
+| `Toolbar` | a row of icon buttons (tools that are on or off, separators; the keys of a toolbar) |
 | `Tree` | a tree of nodes with a level, open and closed nodes, a selection and the keys of a tree (Right opens or steps in, Left closes or steps out); it draws only the rows of its window |
 | `Grid` | a table of any size: it draws what is in the window |
 | `Shell` | the frame of an application: a header with a title and chips, a navigation of areas with a badge each (the worst alarm of an area), an alarm banner, the page, a status bar; the navigation is a tab list a keyboard and a screen reader can use; under 640 pixels it is compact: a menu button and a drawer instead of the navigation, the status chips at the foot of the drawer, targets of 44 pixels |

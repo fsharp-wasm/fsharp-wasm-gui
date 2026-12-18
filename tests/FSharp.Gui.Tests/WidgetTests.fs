@@ -334,6 +334,63 @@ let tabsTests () =
     (match root with Reactive(h, _) -> h (KeyDown "ArrowRight") |> ignore | _ -> ())
     check "tabs: the right arrow of a browser moves the focused tab to the next" (chosen.Value = "e2" && delivered.Value = "")
 
+// ── 7b. the toolbar ────────────────────────────────────────────────────────
+let toolbarTests () =
+    reset ()
+    let ui = mkUi ()
+    let done_ = ResizeArray<string>()
+    let icon (c: Color) : Scene = rectangle { bounds 0.0f 0.0f Toolbar.iconSize Toolbar.iconSize; fill c }
+    let entries =
+        [ Toolbar.item "new" "New project" icon true (fun () -> done_.Add "new")
+          Toolbar.item "rename" "Rename" icon false (fun () -> done_.Add "rename")
+          Toolbar.Separator
+          Toolbar.item "up" "Move up" icon true (fun () -> done_.Add "up")
+          Toolbar.item "down" "Move down" icon true (fun () -> done_.Add "down") ]
+    let bar = Toolbar.view ui "tools" "Projects" entries
+    let all = nodes bar
+    check "toolbar: the row is a toolbar with its name" (all |> Array.exists (fun s -> s.Id = "tools" && s.Role = Role.Toolbar && s.Name = "Projects"))
+    let buttons = all |> Array.filter (fun s -> s.Role = Role.Button)
+    check "toolbar: every tool is a button named by what it does" (buttons |> Array.map (fun s -> s.Name) = [| "New project"; "Rename"; "Move up"; "Move down" |])
+    check "toolbar: a tool that is off is disabled" (buttons |> Array.map (fun s -> s.Disabled) = [| false; true; false; false |])
+    check "toolbar: only the first tool that is on is in the order of Tab" (buttons |> Array.map (fun s -> s.Focusable) = [| true; false; false; false |])
+    (find "tools/new" bar).Act SemanticAction.Activate
+    (find "tools/rename" bar).Act SemanticAction.Activate
+    check "toolbar: Activate does what a tool that is on does, and a tool that is off does nothing" (List.ofSeq done_ = [ "new" ])
+    done_.Clear()
+    // the arrows walk the tools that are on and skip the one that is off
+    (find "tools/new" bar).Act SemanticAction.Increment
+    check "toolbar: the right arrow skips a tool that is off" (state.Focus = Some "tools/up")
+    (find "tools/up" bar).Act SemanticAction.Decrement
+    check "toolbar: the left arrow goes back over it" (state.Focus = Some "tools/new")
+    (find "tools/new" bar).Act SemanticAction.Last
+    check "toolbar: End goes to the last tool that is on" (state.Focus = Some "tools/down")
+    (find "tools/down" bar).Act SemanticAction.First
+    check "toolbar: Home goes to the first" (state.Focus = Some "tools/new")
+    (find "tools/down" bar).Act SemanticAction.Increment
+    check "toolbar: the right arrow on the last tool stays where it is" (state.Focus = Some "tools/new")
+    // the focus moves the place in the order of Tab
+    let ui2 = { mkUi () with State = { UiState.empty with Focus = Some "tools/up" } }
+    let moved = nodes (Toolbar.view ui2 "tools" "Projects" entries) |> Array.filter (fun s -> s.Role = Role.Button)
+    check "toolbar: the tool that has the focus is the one in the order of Tab" (moved |> Array.map (fun s -> s.Focusable) = [| false; false; true; false |])
+    // the places
+    let placed = Toolbar.layout ui entries
+    let side = Toolbar.toolSize ui
+    check "toolbar: a tool is a target a finger can hit" (side >= ui.Theme.Target && side >= ui.Theme.ControlHeight)
+    check "toolbar: the separator is narrower than a tool and the tools do not overlap" (placed |> List.pairwise |> List.forall (fun ((_, x, w), (_, x2, _)) -> x + w <= x2 + 0.01f) && (let (_, _, w) = placed.[2] in w < side))
+    check "toolbar: the width is where the last entry ends, and a pane that is empty has none" (Toolbar.width ui entries = (let (_, x, w) = List.last placed in x + w) && Toolbar.width ui [] = 0.0f)
+    check "toolbar: a touch screen makes the tools larger" (Toolbar.toolSize { ui with Theme = Theme.touch Theme.dark } >= 44.0f)
+    // a click on a tool that is on, and on one that is off
+    let d = Hit.Dispatcher()
+    let click (x: float32) =
+        let p = Vec2.create x (side * 0.5f)
+        d.Handle(bar, PointerMove p) |> ignore
+        d.Handle(bar, PointerDown(p, 0)) |> ignore
+        d.Handle(bar, PointerUp(p, 0)) |> ignore
+    let at (i: int) = let (_, x, w) = placed.[i] in x + w * 0.5f
+    click (at 3)
+    click (at 1)
+    check "toolbar: a click does what the tool does; a click on a tool that is off does nothing" (List.ofSeq done_ = [ "up" ])
+
 // ── 7c. the shell ──────────────────────────────────────────────────────────
 let shellTests () =
     reset ()
@@ -815,6 +872,7 @@ let suites : Test list =
           section "Scrolling" scrollTests
           section "What changes with the clock" clockTests
           section "Tabs" tabsTests
+          section "Toolbar" toolbarTests
           section "The shell" shellTests
           section "The compact shell" compactShellTests
           section "A touch screen" touchTests
