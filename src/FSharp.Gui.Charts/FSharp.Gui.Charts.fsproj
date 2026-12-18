@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The charts of FSharp.Graphics.Plot as part of a page of FSharp.Gui: the colours of a chart from the theme of the page, and a chart that hears the pointer.  A project of its own, so that an application
+       that draws no chart does not compile the chart library. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <RootNamespace>FSharp.Gui</RootNamespace>
+    <AssemblyName>FSharp.Gui.Charts</AssemblyName>
+    <Optimize>true</Optimize>
+    <NuGetAudit>false</NuGetAudit>
+    <IsPackable>true</IsPackable>
+    <Description>Charts on a page of the widget toolkit: the colours of a chart from the page's theme, and a chart that follows the pointer. Runs under .NET and as WebAssembly GC.</Description>
+    <PackageTags>charts;gui;fsharp;webassembly;wasmgc</PackageTags>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="Charts.fs" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../FSharp.Gui/FSharp.Gui.fsproj" />
+    <ProjectReference Include="$(FSharpGraphicsRoot)/src/FSharp.Graphics.Charts/FSharp.Graphics.Charts.fsproj" />
+    <ProjectReference Include="$(FSharpGraphicsRoot)/src/FSharp.Graphics.Plot/FSharp.Graphics.Plot.fsproj" />
+  </ItemGroup>
+</Project>

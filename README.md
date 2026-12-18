@@ -29,6 +29,7 @@ and a widget is a function from a model and a theme to a scene.
 | `Grid` | a table of any size: it draws what is in the window |
 | `Shell` | the frame of an application: a header with a title and chips, a navigation of areas with a badge each (the worst alarm of an area), an alarm banner, the page, a status bar; the navigation is a tab list a keyboard and a screen reader can use; under 640 pixels it is compact: a menu button and a drawer instead of the navigation, the status chips at the foot of the drawer, targets of 44 pixels |
 | `Box` | the boxes of a terminal UI (Amano.Tui `Block`): plain, rounded, double, heavy, dashed, corner brackets and notched lines, with a title and a footer that sit in the line and cut it |
+| `ChartTheme`, `Chart` (`FSharp.Gui.Charts`, a project of its own) | the colours of a chart from the theme of the page, and a chart of `FSharp.Graphics.Plot` that hears the pointer and lights what is under it |
 
 ## Build and test
 

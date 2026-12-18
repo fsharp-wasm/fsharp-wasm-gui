@@ -7,6 +7,7 @@ open FSharp.Math
 open FSharp.Graphics.Core
 open FSharp.Graphics.Scene
 open FSharp.Graphics.SceneDsl
+open FSharp.Graphics.Plot
 open FSharp.Gui
 open Wasmecto
 
@@ -841,6 +842,26 @@ let textTests () =
     (match plain with Reactive(h, _) -> h (TextInput "a") |> ignore; h (KeyDown "Enter") |> ignore | _ -> ())
     check "text: root does not hear text, only keys" (List.ofSeq keys2 = [ "Enter" ])
 
+let chartTests () =
+    let dark, light = ChartTheme.ofTheme Theme.dark, ChartTheme.ofTheme Theme.light
+    check "charts: the series start with the indicator of the page's theme, and there are six colours" (dark.Palette.Length = 6 && dark.Palette.[0] = Theme.dark.Indicator && light.Palette.[0] = Theme.light.Indicator)
+    check "charts: the background, the plot, the text and the tones are the theme's" (dark.Background = Theme.dark.Background && dark.Plot = Theme.dark.Surface && dark.Text = Theme.dark.Text && dark.Up = Theme.dark.Success && dark.Down = Theme.dark.Danger)
+    check "charts: the dark theme and the light one make charts that differ" (dark.Background <> light.Background && dark.Text <> light.Text)
+    reset ()
+    let ui = mkUi ()
+    let spec = Plot.create |> Plot.title "MRR" |> Plot.categories [ "Jan"; "Feb"; "Mar" ] |> Plot.bars "Pro" [ 4.0; 6.0; 5.0 ] |> Plot.bars "Team" [ 2.0; 3.0; 3.5 ]
+    let heard = ref (Some Vec2.zero)
+    let view hidden pointer = Chart.view ui hidden pointer (fun p -> heard.Value <- p) ignore spec 400.0f 240.0f
+    let chart = view [] None
+    check "charts: a chart is an image named by its title" (let s = find "plot" chart in s.Role = Role.Image && s.Name = "MRR")
+    let d = Hit.Dispatcher()
+    d.Handle(chart, PointerMove(Vec2.create 120.0f 100.0f)) |> ignore
+    check "charts: the pointer over the chart is told to the application, where it is in the chart" (heard.Value = Some(Vec2.create 120.0f 100.0f))
+    d.Handle(chart, PointerLeave(Vec2.create 120.0f 100.0f)) |> ignore
+    check "charts: and when it leaves" (heard.Value = None)
+    check "charts: the pointer over a mark lights it and shows its card" (countNodes (view [] (Some(Vec2.create 120.0f 200.0f))) > countNodes chart || countNodes (view [] (Some(Vec2.create 60.0f 100.0f))) > countNodes chart)
+    check "charts: a series that is switched off is not drawn" (countNodes (view [ "Team" ] None) < countNodes chart)
+
 let propertiesTests () =
     let ui = mkUi ()
     let sizeR = Properties.range 8.0f 96.0f 2.0f |> Properties.unit "px"
@@ -955,4 +976,5 @@ let suites : Test list =
           section "The grid" gridTests
           section "Typed text" textTests
           section "The host" hostTests
+          section "Charts" chartTests
           section "Property widgets" propertiesTests ] ]
