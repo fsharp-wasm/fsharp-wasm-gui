@@ -109,7 +109,7 @@ module Button =
             ]
         let act (a: SemanticAction) = match a with SemanticAction.Activate -> p.OnClick () | _ -> ()
         let described = Ui.semantic ui id Role.Button p.Text (fun s -> { s with Disabled = p.Disabled }) act
-        if p.Disabled then described (Cursor(CursorKind.NotAllowed, Opacity(0.45f, body))) else described (Ui.interactive ui id p.OnClick body)
+        if p.Disabled then described (Cursor(CursorKind.NotAllowed, Opacity(0.45f, body))) else described (Ui.interactive ui id p.OnClick (Ui.reach ui w h body))
 
 module CheckBox =
     /// A box and its label, one target of at least 24 px (WCAG 2.5.8); the label is the accessible name.
@@ -117,7 +117,7 @@ module CheckBox =
         let th = ui.Theme
         let hover = Ui.isHover ui id
         let w = 28.0f + Ui.textWidth ui th.FontSize label + 6.0f
-        let h = Ui.MinTarget
+        let h = max Ui.MinTarget th.Target
         let box =
             rectangle {
                 bounds 0.0f 3.0f 18.0f 18.0f
@@ -132,7 +132,7 @@ module CheckBox =
             else Empty
         let text = Scene.translate 28.0f 3.0f (Text(label, Ui.textStyle ui th.FontSize th.Text))
         let content =
-            Group [ rectangle { bounds 0.0f 0.0f w h; fill Color.Transparent }; box; tick; text; Ui.focusRing ui id w h 6.0f ]
+            Group ([ rectangle { bounds 0.0f 0.0f w h; fill Color.Transparent } ] @ Ui.inBand th [ box; tick; text ] @ [ Ui.focusRing ui id w h 6.0f ])
         let toggle () = onChange (not value)
         Ui.semantic ui id Role.CheckBox label (fun s -> { s with Checked = ValueSome value })
             (fun a -> match a with SemanticAction.Activate -> toggle () | _ -> ())
@@ -144,7 +144,7 @@ module Toggle =
         let th = ui.Theme
         let hover = Ui.isHover ui id
         let w = 48.0f + Ui.textWidth ui th.FontSize label + 6.0f
-        let h = Ui.MinTarget
+        let h = max Ui.MinTarget th.Target
         let track =
             rectangle {
                 bounds 0.0f 2.0f 38.0f 20.0f
@@ -160,7 +160,7 @@ module Toggle =
             }
         let text = Scene.translate 48.0f 3.0f (Text(label, Ui.textStyle ui th.FontSize th.Text))
         let content =
-            Group [ rectangle { bounds 0.0f 0.0f w h; fill Color.Transparent }; track; knob; text; Ui.focusRing ui id w h 6.0f ]
+            Group ([ rectangle { bounds 0.0f 0.0f w h; fill Color.Transparent } ] @ Ui.inBand th [ track; knob; text ] @ [ Ui.focusRing ui id w h 6.0f ])
         let toggle () = onChange (not value)
         Ui.semantic ui id Role.Switch label (fun s -> { s with Checked = ValueSome value })
             (fun a -> match a with SemanticAction.Activate -> toggle () | _ -> ())
@@ -194,21 +194,20 @@ module Slider =
         let usable = p.Width - 16.0f
         let thumbX = 8.0f + usable * t
         let hover, pressed = Ui.isHover ui id, Ui.isPressed ui id
-        let h = Ui.MinTarget
+        let h = max Ui.MinTarget th.Target
         let body =
-            Group [
-                // the hit area is the whole 24 px band (WCAG 2.5.8)
-                rectangle { bounds 0.0f 0.0f p.Width h; fill Color.Transparent }
-                rectangle { bounds 0.0f 10.0f p.Width 4.0f; radius 2.0f; fill th.Control }
-                rectangle { bounds 0.0f 10.0f thumbX 4.0f; radius 2.0f; fill th.Indicator }
-                circle {
-                    at thumbX 12.0f
-                    radius (if pressed then 9.0f else 8.0f)
-                    fill (if hover || pressed then th.AccentHover else th.Indicator)
-                    stroke th.Background 2
-                }
-                Ui.focusRing ui id p.Width h 12.0f
-            ]
+            Group ([ // the hit area is the whole band (24 px, WCAG 2.5.8; the target of a touch theme)
+                     rectangle { bounds 0.0f 0.0f p.Width h; fill Color.Transparent } ]
+                   @ Ui.inBand th [
+                       rectangle { bounds 0.0f 10.0f p.Width 4.0f; radius 2.0f; fill th.Control }
+                       rectangle { bounds 0.0f 10.0f thumbX 4.0f; radius 2.0f; fill th.Indicator }
+                       circle {
+                           at thumbX 12.0f
+                           radius (if pressed then 9.0f else 8.0f)
+                           fill (if hover || pressed then th.AccentHover else th.Indicator)
+                           stroke th.Background 2
+                       } ]
+                   @ [ Ui.focusRing ui id p.Width h 12.0f ])
         let dragging = ref false
         let valueAt (x: float32) = Scalar.clamp p.Min p.Max (p.Min + (x - 8.0f) / Scalar.max' usable 1.0f * range)
         let step = range * 0.05f
@@ -276,7 +275,7 @@ module TextField =
         let clipped = Clip(Rect.create 0.0f 0.0f p.Width h, Group [ label; blinking ])
         let act (a: SemanticAction) = match a with SemanticAction.SetText t -> onChange t | _ -> ()
         Ui.semantic ui id Role.TextBox name (fun s -> { s with Value = p.Value; Description = p.Placeholder }) act
-            (Ui.interactive ui id ignore (Cursor(CursorKind.Text, Group [ box; clipped ])))
+            (Ui.interactive ui id ignore (Cursor(CursorKind.Text, Ui.reach ui p.Width h (Group [ box; clipped ]))))
 
     /// The text field named after its placeholder; prefer `viewNamed`.
     let view (ui: Ui<'m>) (id: string) (p: Props) : Scene = viewNamed ui id (if p.Placeholder = "" then id else p.Placeholder) ignore p
@@ -404,7 +403,7 @@ module Dropdown =
                                       Group rows ]))
         Group [
             Ui.semantic ui id Role.ComboBox name
-                (fun s -> { s with Value = current; Expanded = ValueSome p.Open }) act (Ui.interactive ui id p.OnToggle header)
+                (fun s -> { s with Value = current; Expanded = ValueSome p.Open }) act (Ui.interactive ui id p.OnToggle (Ui.reach ui p.Width h header))
             menu
         ]
 

@@ -90,6 +90,20 @@ module Ui =
     [<Literal>]
     let MinTarget = 24.0f
 
+    /// A control of `w` x `h` that is smaller than the theme's `Target` keeps a hit area of that size: a transparent rectangle, centred on it, grows the bounds that a pointer hits and that assistive technology reports, and
+    /// moves nothing that is drawn.  With the default target (24) nothing of the toolkit is smaller, so a wide window draws what it drew.
+    let reach (ui: Ui<'m>) (w: float32) (h: float32) (content: Scene) : Scene =
+        let t = ui.Theme.Target
+        if w >= t && h >= t then content
+        else
+            let (rw, rh) = (max w t, max h t)
+            Group [ rectangle { bounds ((w - rw) * 0.5f) ((h - rh) * 0.5f) rw rh; fill Color.Transparent }; content ]
+
+    /// What is drawn in the band of the least target (24 px), centred in the taller band of a touch theme.  In the default theme the parts are returned as they are, so that a wide window draws the scene it drew.
+    let inBand (th: Theme) (parts: Scene list) : Scene list =
+        let dy = (th.Target - MinTarget) * 0.5f
+        if dy <= 0.0f then parts else [ Scene.translate 0.0f dy (Group parts) ]
+
     /// The focus ring of a widget of `w` x `h`: 2 px inside its box, in the theme's `Focus` colour, only while it has the
     /// focus.  Inside, so that focusing never changes the layout.
     let focusRing (ui: Ui<'m>) (id: string) (w: float32) (h: float32) (corner: float32) : Scene =

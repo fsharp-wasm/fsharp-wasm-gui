@@ -70,7 +70,7 @@ module Tabs =
                 | SemanticAction.Last -> go (ids.Length - 1)
                 | _ -> ()
             // only the selected tab is in the order of Tab: the arrows are the way to the others
-            let tab = Ui.semantic ui tid Role.Tab t.Title (fun s -> { s with Selected = selected; Focusable = selected }) act (Ui.interactive ui tid (fun () -> p.OnSelect t.Id) face)
+            let tab = Ui.semantic ui tid Role.Tab t.Title (fun s -> { s with Selected = selected; Focusable = selected }) act (Ui.interactive ui tid (fun () -> p.OnSelect t.Id) (Ui.reach ui w (h - 1.0f) face))
             let close =
                 if not t.Closable then Empty
                 else

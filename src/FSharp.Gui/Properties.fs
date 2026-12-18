@@ -124,7 +124,7 @@ module Properties =
                         Ui.focusRing ui sid side side 6.0f ]
             Ui.semantic ui sid Role.Button name (fun s -> { s with Checked = ValueSome chosen })
                 (fun a -> match a with SemanticAction.Activate -> onSelect i | _ -> ())
-                (Ui.interactive ui sid (fun () -> onSelect i) body)
+                (Ui.interactive ui sid (fun () -> onSelect i) (Ui.reach ui side side body))
         let shown = match List.tryItem selected palette with Some (name, _) -> name | None -> ""
         field ui caption shown (row { gap 3; children (palette |> List.mapi swatch) })
 

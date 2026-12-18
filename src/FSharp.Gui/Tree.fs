@@ -78,7 +78,7 @@ module Tree =
     let private slot = 16.0f
 
     /// The height of a row: a target a finger can hit (WCAG 2.5.8).
-    let rowHeight (ui: Ui<'m>) : float32 = Scalar.max' Ui.MinTarget (ui.Theme.FontSize * 1.25f + 8.0f)
+    let rowHeight (ui: Ui<'m>) : float32 = Scalar.max' ui.Theme.Target (ui.Theme.FontSize * 1.25f + 8.0f)
 
     /// The disclosure mark: a chevron that points right when the node is closed and down when it is open.
     let private chevron (c: Color) (opened: bool) : Scene =

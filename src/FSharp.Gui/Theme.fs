@@ -29,6 +29,8 @@ type Theme =
       Indicator: Color
       Radius: float32
       ControlHeight: float32
+      /// The least size of what a pointer or a finger hits: 24 px (WCAG 2.5.8) by default, 44 on a touch screen (`Theme.touch`).  A control that is drawn smaller keeps a hit area of this size.
+      Target: float32
       PadX: float32
       Gap: float32
       FontSize: float32 }
@@ -42,7 +44,7 @@ module Theme =
           Accent = hex 0x2563EB; AccentHover = hex 0x1D4ED8; AccentPressed = hex 0x1E40AF; OnAccent = hex 0xFFFFFF
           Danger = hex 0xDC2626; Success = hex 0x22C55E
           Control = hex 0x8393AD; Focus = hex 0x93C5FD; Indicator = hex 0x3B82F6
-          Radius = 8.0f; ControlHeight = 34.0f; PadX = 14.0f; Gap = 8.0f; FontSize = 14.0f }
+          Radius = 8.0f; ControlHeight = 34.0f; Target = 24.0f; PadX = 14.0f; Gap = 8.0f; FontSize = 14.0f }
 
     let light : Theme =
         { dark with
@@ -50,3 +52,6 @@ module Theme =
             Border = hex 0xCBD5E1; Text = hex 0x0F172A; TextMuted = hex 0x475569
             Success = hex 0x15803D
             Control = hex 0x5B6B82; Focus = hex 0x1D4ED8; Indicator = hex 0x2563EB }
+
+    /// The theme for a touch screen: what a finger hits is 44 px at the least (the size that Apple's and Material's guidelines ask for); nothing that is drawn changes size, a smaller control gets a larger hit area.
+    let touch (th: Theme) : Theme = { th with Target = max th.Target 44.0f }

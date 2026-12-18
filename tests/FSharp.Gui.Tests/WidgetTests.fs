@@ -428,6 +428,43 @@ let boxTests () =
         check (sprintf "box: %s line %.2f : 1 on the fill (3)" name (contrast t.Control t.Surface)) (contrast t.Control t.Surface >= 3.0)
         check (sprintf "box: %s title %.2f : 1 on the colour behind (4.5)" name (contrast t.Text t.Background)) (contrast t.Text t.Background >= 4.5)
 
+// ── 7a''. a touch screen ───────────────────────────────────────────────────
+let touchTests () =
+    reset ()
+    let ui = { mkUi () with Theme = Theme.touch Theme.dark }
+    let plain = mkUi ()
+    let sliderProps : Slider.Props = { Min = 0.0f; Max = 1.0f; Value = 0.5f; Width = 200.0f; OnChange = ignore }
+    let controls (ui: Ui<UiMsg>) =
+        [ "button", Button.view ui "b" (Button.make "Save" ignore)
+          "short button", Button.view ui "b" { Button.make "OK" ignore with Width = ValueSome 30.0f }
+          "ghost button", Button.view ui "b" { Button.make "More" ignore with Variant = Button.Ghost }
+          "check box", CheckBox.view ui "b" "Remember me" false ignore
+          "toggle", Toggle.view ui "b" "On" false ignore
+          "slider", Slider.viewNamed ui "b" "Volume" sliderProps
+          "text field", TextField.viewNamed ui "b" "Name" ignore { Value = "Ada"; Placeholder = ""; Width = 200.0f }
+          "combo box", Dropdown.viewNamed ui "b" "Unit" { Options = [ "kW"; "MW" ]; Selected = 0; Width = 200.0f; Open = false; OnToggle = ignore; OnSelect = ignore } ]
+    for what, scene in controls ui do
+        let b = (SemanticTree.collect (resolved scene) |> Array.find (fun n -> n.Info.Id = "b")).Bounds
+        check (sprintf "touch: a %s is a target of 44 px (%.0f x %.0f)" what b.W b.H) (b.H >= 43.9f && b.W >= 43.9f)
+    // the target grows around what is drawn: the face of a button is as high as it was, and is centred in its target
+    let face = size (Button.view plain "b" (Button.make "Save" ignore))
+    let target = (SemanticTree.collect (resolved (Button.view ui "b" (Button.make "Save" ignore))) |> Array.find (fun n -> n.Info.Id = "b")).Bounds
+    check "touch: a button is drawn as high as it was, in a target that grows around it" (abs (face.H - 34.0f) < 0.6f && target.H >= 43.9f && abs ((target.Y + target.H * 0.5f) - face.H * 0.5f) < 0.6f)
+    // a press in the part that was added is the button's
+    let clicked = ref 0
+    let btn = Button.view ui "b" (Button.make "Save" (fun () -> clicked.Value <- clicked.Value + 1))
+    let d = Hit.Dispatcher()
+    let above = Vec2.create 20.0f -4.0f
+    d.Handle(resolved btn, PointerMove above) |> ignore
+    d.Handle(resolved btn, PointerDown(above, 0)) |> ignore
+    d.Handle(resolved btn, PointerUp(above, 0)) |> ignore
+    check "touch: a click above the drawn button, in its target, is a click" (clicked.Value = 1)
+    // the default theme draws what it drew: nothing is added to a control that is large enough
+    let s = Button.view plain "b" (Button.make "Save" ignore)
+    check "touch: with the default target a control is not wrapped" (obj.ReferenceEquals(Ui.reach plain 100.0f 34.0f s, s))
+    check "touch: a tree row is a target of 44 px" (Tree.rowHeight ui >= 44.0f && Tree.rowHeight plain < 44.0f)
+    check "touch: Theme.touch keeps a theme that asks for more, and changes nothing else" (let t = Theme.touch { Theme.dark with Target = 56.0f } in t.Target = 56.0f && (Theme.touch Theme.dark).ControlHeight = Theme.dark.ControlHeight)
+
 // ── 7a'. the compact shell ─────────────────────────────────────────────────
 let compactShellTests () =
     reset ()
@@ -780,6 +817,7 @@ let suites : Test list =
           section "Tabs" tabsTests
           section "The shell" shellTests
           section "The compact shell" compactShellTests
+          section "A touch screen" touchTests
           section "Boxes" boxTests
           section "Tree" treeTests
           section "The grid" gridTests
