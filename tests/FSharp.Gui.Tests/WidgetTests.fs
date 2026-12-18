@@ -896,7 +896,7 @@ let hostTests () =
           Lift = Gui
           Unlift = (function Gui u -> Some u | _ -> None)
           Focus = (fun before after -> if not before.Asking && after.Asking then Some "answer" elif before.Asking && not after.Asking then Some "list" else None)
-          Theme = (fun size -> if size.X < 400.0f then Theme.touch Theme.dark else Theme.dark)
+          Theme = (fun size m -> if size.X < 400.0f then Theme.touch Theme.dark elif m.Count > 100 then Theme.light else Theme.dark)
           Fit = (fun size m -> if size.X <> m.Window.X || size.Y <> m.Window.Y then Some(Resized size) else None)
           View = (fun ui _ m -> Label.view ui Label.Body (string m.Count)) }
     let mutable now = 0.0
@@ -921,7 +921,11 @@ let hostTests () =
     host.Build(0.0f, size) |> ignore
     check "host: and only once" (host.Version = 8)
     let scene = host.Build(0.0f, Vec2.create 360.0f 640.0f)
-    check "host: the theme is the program's for the size of the window (a touch theme for a phone)" (host.Model.Window.X = 360.0f && (match Resolve.bounds (Resolve.resolve TextEngine.approximate 10000.0f scene) with Some b -> b.H > 0.0f | None -> false))
+    check "host: the window is the size it was told" (host.Model.Window.X = 360.0f && (match Resolve.bounds (Resolve.resolve TextEngine.approximate 10000.0f scene) with Some b -> b.H > 0.0f | None -> false))
+    // the theme is the program's for the size and the model: what it chose reaches the widgets of the scene
+    let drawn (h: Host<Counter, CounterMsg>) (w: float32) = Resolve.bounds (Resolve.resolve TextEngine.approximate 10000.0f (h.Build(0.0f, Vec2.create w 600.0f))) |> Option.map (fun b -> b.H)
+    let host2 = Host<Counter, CounterMsg>(TextEngine.approximate, { program with View = (fun ui _ _ -> Button.view ui "b" (Button.make "x" ignore)) }, { Count = 0; Window = Vec2.zero; Asking = false }, clock)
+    check "host: the program's theme is for the size of the window: a button is as high as a finger on a phone, and not on a desktop" (drawn host2 800.0f <> drawn host2 360.0f)
 
 let suites : Test list =
     [ testList "Widgets"

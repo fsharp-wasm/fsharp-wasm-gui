@@ -14,8 +14,8 @@ type Program<'Model, 'Msg> =
       Unlift: 'Msg -> UiMsg option
       /// where the keyboard focus goes when a message has changed the mode of the model (a name that is typed, a question that is asked); `None` leaves it where it is
       Focus: 'Model -> 'Model -> string option
-      /// the theme for a window of that size (a touch theme for a phone)
-      Theme: Vec2 -> Theme
+      /// the theme for a window of that size and a model (a touch theme for a phone, the dark or the light one the person chose)
+      Theme: Vec2 -> 'Model -> Theme
       /// the message that tells the model that the window is another size now; `None` when it knows the size
       Fit: Vec2 -> 'Model -> 'Msg option
       /// the scene: what the user sees
@@ -56,5 +56,5 @@ type Host<'Model, 'Msg>(text: ITextEngine, program: Program<'Model, 'Msg>, init:
         match program.Fit size model with
         | Some fit -> this.Dispatch fit
         | None -> ()
-        let ui : Ui<'Msg> = { Theme = program.Theme size; Text = text; State = uiState; Time = time; Lift = program.Lift; Send = this.Dispatch }
+        let ui : Ui<'Msg> = { Theme = program.Theme size model; Text = text; State = uiState; Time = time; Lift = program.Lift; Send = this.Dispatch }
         program.View ui size model
