@@ -98,6 +98,10 @@ let semanticsTests () =
     let fn = find "f" tf
     check "text field: role TextBox, name is the label, not the placeholder" (fn.Role = Role.TextBox && fn.Name = "Name" && fn.Value = "Ada")
 
+    let field (selected: bool) (value: string) = TextField.viewSelected ui "f" "Name" ignore selected { Value = value; Placeholder = "Your name"; Width = 200.0f }
+    check "text field: selected text has a highlight behind it, empty text has nothing to highlight, and it is still the same text box"
+        (countNodes (field true "Ada") = countNodes (field false "Ada") + 1 && countNodes (field true "") = countNodes (field false "") && (find "f" (field true "Ada")).Value = "Ada")
+
     let dd = Dropdown.viewNamed ui "v" "Variant" { Options = [ "A"; "B" ]; Selected = 1; Open = true; Width = 160.0f; OnToggle = ignore; OnSelect = ignore }
     let all = nodes dd
     check "combo box: role, value and expanded state" (let d = all |> Array.find (fun s -> s.Id = "v") in d.Role = Role.ComboBox && d.Value = "B" && d.Expanded = ValueSome true)
