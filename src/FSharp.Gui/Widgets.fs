@@ -248,8 +248,9 @@ module TextField =
     type Props = { Value: string; Placeholder: string; Width: float32 }
 
     /// `name` is the accessible name (the placeholder disappears when typing and is no name); `onChange` receives the text
-    /// when the platform's own input element edits it (a browser: the overlay's `<input>`).
-    let viewNamed (ui: Ui<'m>) (id: string) (name: string) (onChange: string -> unit) (p: Props) : Scene =
+    /// when the platform's own input element edits it (a browser: the overlay's `<input>`).  `selected`: the whole text is selected (a name that has just been asked for, which the first
+    /// character typed replaces): it is drawn with a highlight behind it.
+    let viewSelected (ui: Ui<'m>) (id: string) (name: string) (onChange: string -> unit) (selected: bool) (p: Props) : Scene =
         let th = ui.Theme
         let focused = Ui.isFocused ui id
         let h = th.ControlHeight
@@ -264,6 +265,9 @@ module TextField =
         let color = if p.Value.Length = 0 then th.TextMuted else th.Text
         let ty = (h - th.FontSize * 1.2f) * 0.5f
         let label = Scene.translate 10.0f ty (Text(shown, Ui.textStyle ui th.FontSize color))
+        let highlight =
+            if selected && p.Value.Length > 0 then rectangle { bounds 8.0f (ty - 1.0f) (Ui.textWidth ui th.FontSize p.Value + 4.0f) (th.FontSize * 1.2f + 2.0f); radius 2.0f; fill (Color.withAlpha 0.4f th.Accent) }
+            else Empty
         let caretOn = focused && (int (ui.Time / 500.0f)) % 2 = 0
         let caret =
             if caretOn then
@@ -272,10 +276,12 @@ module TextField =
             else Empty
         // the caret depends on the clock, in steps of 500 ms (see `caretOn`): say so, and a host that draws only what changed wakes up at each step and sleeps in between
         let blinking = if focused then Animated({ Transition.loop (Transition.linear 1000) with Easing = Steps(2, JumpStart) }, caret) else Empty
-        let clipped = Clip(Rect.create 0.0f 0.0f p.Width h, Group [ label; blinking ])
+        let clipped = Clip(Rect.create 0.0f 0.0f p.Width h, Group [ highlight; label; blinking ])
         let act (a: SemanticAction) = match a with SemanticAction.SetText t -> onChange t | _ -> ()
         Ui.semantic ui id Role.TextBox name (fun s -> { s with Value = p.Value; Description = p.Placeholder }) act
             (Ui.interactive ui id ignore (Cursor(CursorKind.Text, Ui.reach ui p.Width h (Group [ box; clipped ]))))
+
+    let viewNamed (ui: Ui<'m>) (id: string) (name: string) (onChange: string -> unit) (p: Props) : Scene = viewSelected ui id name onChange false p
 
     /// The text field named after its placeholder; prefer `viewNamed`.
     let view (ui: Ui<'m>) (id: string) (p: Props) : Scene = viewNamed ui id (if p.Placeholder = "" then id else p.Placeholder) ignore p

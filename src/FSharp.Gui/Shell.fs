@@ -49,13 +49,17 @@ module Shell =
           /// The status bar: what is on the left and what is on the right.
           Left: Chip list
           Right: Chip list
+          /// What a screen reader is told, politely, when it changes: a message about what just happened ("Saved", "Signed in").  It is not the chips of the status bar, which may hold a clock that
+          /// changes every second and would be read out every second.  The live region is in the scene with or without the text and with or without the status bar (a phone has none): a region has to be
+          /// there before its text changes for the change to be heard.
+          Announce: string
           /// On a narrow window (see `compactBelow`) the navigation is a drawer that the menu button opens: whether it is open, and what opening and closing it does.
           DrawerOpen: bool
           OnDrawer: bool -> unit }
 
     let make (title: string) (items: NavItem list) (selected: string) (onSelect: string -> unit) : Frame =
         { Title = title; Subtitle = ""; Brand = Empty; Header = []; Items = items; Selected = selected; OnSelect = onSelect
-          Collapsed = false; Banner = Empty; BannerHeight = 0.0f; Left = []; Right = []; DrawerOpen = false; OnDrawer = ignore }
+          Collapsed = false; Banner = Empty; BannerHeight = 0.0f; Left = []; Right = []; Announce = ""; DrawerOpen = false; OnDrawer = ignore }
 
     let headerHeight : float32 = 52.0f
     let statusHeight : float32 = 28.0f
@@ -302,5 +306,6 @@ module Shell =
             else []
         Group ([ rectangle { bounds 0.0f 0.0f window.X window.Y; fill th.Background }
                  Semantic(Semantics.create (id + "/page") Role.TabPanel name,
-                          Clip(area, shift area.X area.Y page)) ]
+                          Clip(area, shift area.X area.Y page))
+                 Semantic({ Semantics.create (id + "/announce") Role.StaticText f.Announce with Live = Live.Polite }, Empty) ]
                @ wide @ narrow)

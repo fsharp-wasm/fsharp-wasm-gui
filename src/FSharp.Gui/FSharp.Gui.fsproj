@@ -14,10 +14,12 @@
     <Compile Include="Csg.fs" />
     <Compile Include="Memo.fs" />
     <Compile Include="Ui.fs" />
+    <Compile Include="Host.fs" />
     <Compile Include="Box.fs" />
     <Compile Include="Widgets.fs" />
     <Compile Include="Properties.fs" />
     <Compile Include="Tabs.fs" />
+    <Compile Include="Toolbar.fs" />
     <Compile Include="Tree.fs" />
     <Compile Include="Grid.fs" />
     <Compile Include="Shell.fs" />

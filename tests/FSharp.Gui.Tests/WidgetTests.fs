@@ -7,6 +7,7 @@ open FSharp.Math
 open FSharp.Graphics.Core
 open FSharp.Graphics.Scene
 open FSharp.Graphics.SceneDsl
+open FSharp.Graphics.Plot
 open FSharp.Gui
 open Wasmecto
 
@@ -97,6 +98,10 @@ let semanticsTests () =
     let tf = TextField.viewNamed ui "f" "Name" (fun _ -> ()) { Value = "Ada"; Placeholder = "Your name"; Width = 200.0f }
     let fn = find "f" tf
     check "text field: role TextBox, name is the label, not the placeholder" (fn.Role = Role.TextBox && fn.Name = "Name" && fn.Value = "Ada")
+
+    let field (selected: bool) (value: string) = TextField.viewSelected ui "f" "Name" ignore selected { Value = value; Placeholder = "Your name"; Width = 200.0f }
+    check "text field: selected text has a highlight behind it, empty text has nothing to highlight, and it is still the same text box"
+        (countNodes (field true "Ada") = countNodes (field false "Ada") + 1 && countNodes (field true "") = countNodes (field false "") && (find "f" (field true "Ada")).Value = "Ada")
 
     let dd = Dropdown.viewNamed ui "v" "Variant" { Options = [ "A"; "B" ]; Selected = 1; Open = true; Width = 160.0f; OnToggle = ignore; OnSelect = ignore }
     let all = nodes dd
@@ -334,6 +339,77 @@ let tabsTests () =
     (match root with Reactive(h, _) -> h (KeyDown "ArrowRight") |> ignore | _ -> ())
     check "tabs: the right arrow of a browser moves the focused tab to the next" (chosen.Value = "e2" && delivered.Value = "")
 
+// ── 7b. the toolbar ────────────────────────────────────────────────────────
+let toolbarTests () =
+    reset ()
+    let ui = mkUi ()
+    let done_ = ResizeArray<string>()
+    let icon (c: Color) : Scene = rectangle { bounds 0.0f 0.0f Toolbar.iconSize Toolbar.iconSize; fill c }
+    let entries =
+        [ Toolbar.item "new" "New project" icon true (fun () -> done_.Add "new")
+          Toolbar.item "rename" "Rename" icon false (fun () -> done_.Add "rename")
+          Toolbar.Separator
+          Toolbar.item "up" "Move up" icon true (fun () -> done_.Add "up")
+          Toolbar.item "down" "Move down" icon true (fun () -> done_.Add "down") ]
+    let bar = Toolbar.view ui "tools" "Projects" entries
+    let all = nodes bar
+    check "toolbar: the row is a toolbar with its name" (all |> Array.exists (fun s -> s.Id = "tools" && s.Role = Role.Toolbar && s.Name = "Projects"))
+    let buttons = all |> Array.filter (fun s -> s.Role = Role.Button)
+    check "toolbar: every tool is a button named by what it does" (buttons |> Array.map (fun s -> s.Name) = [| "New project"; "Rename"; "Move up"; "Move down" |])
+    check "toolbar: a tool that is off is disabled" (buttons |> Array.map (fun s -> s.Disabled) = [| false; true; false; false |])
+    check "toolbar: only the first tool that is on is in the order of Tab" (buttons |> Array.map (fun s -> s.Focusable) = [| true; false; false; false |])
+    (find "tools/new" bar).Act SemanticAction.Activate
+    (find "tools/rename" bar).Act SemanticAction.Activate
+    check "toolbar: Activate does what a tool that is on does, and a tool that is off does nothing" (List.ofSeq done_ = [ "new" ])
+    done_.Clear()
+    // the arrows walk the tools that are on and skip the one that is off
+    (find "tools/new" bar).Act SemanticAction.Increment
+    check "toolbar: the right arrow skips a tool that is off" (state.Focus = Some "tools/up")
+    (find "tools/up" bar).Act SemanticAction.Decrement
+    check "toolbar: the left arrow goes back over it" (state.Focus = Some "tools/new")
+    (find "tools/new" bar).Act SemanticAction.Last
+    check "toolbar: End goes to the last tool that is on" (state.Focus = Some "tools/down")
+    (find "tools/down" bar).Act SemanticAction.First
+    check "toolbar: Home goes to the first" (state.Focus = Some "tools/new")
+    (find "tools/down" bar).Act SemanticAction.Increment
+    check "toolbar: the right arrow on the last tool stays where it is" (state.Focus = Some "tools/new")
+    // the focus moves the place in the order of Tab
+    let ui2 = { mkUi () with State = { UiState.empty with Focus = Some "tools/up" } }
+    let moved = nodes (Toolbar.view ui2 "tools" "Projects" entries) |> Array.filter (fun s -> s.Role = Role.Button)
+    check "toolbar: the tool that has the focus is the one in the order of Tab" (moved |> Array.map (fun s -> s.Focusable) = [| false; false; true; false |])
+    // the arrows of a keyboard reach a focused tool through the toolkit's key handling, and a button outside a toolbar keeps its arrows for the application
+    reset ()
+    let keyed (focus: string) (k: string) =
+        state <- { UiState.empty with Focus = Some focus }
+        let ui3 = mkUi ()
+        let delivered = ref ""
+        let both = Group [ Toolbar.view ui3 "tools" "Projects" entries; Button.view ui3 "save" (Button.make "Save" ignore) ]
+        (match Ui.root ui3 (fun key -> delivered.Value <- key) both with Reactive(h, _) -> h (KeyDown k) |> ignore | _ -> ())
+        state.Focus, delivered.Value
+    check "toolbar: the right arrow of a browser moves the focus to the next tool" (keyed "tools/new" "ArrowRight" = (Some "tools/up", ""))
+    check "toolbar: the left arrow moves it back" (keyed "tools/down" "ArrowLeft" = (Some "tools/up", ""))
+    check "toolbar: Home and End go to the ends" (fst (keyed "tools/up" "Home") = Some "tools/new" && fst (keyed "tools/up" "End") = Some "tools/down")
+    check "toolbar: a button that is not in a toolbar leaves its arrows to the application" (keyed "save" "ArrowRight" = (Some "save", "Right"))
+    reset ()
+    // the places
+    let placed = Toolbar.layout ui entries
+    let side = Toolbar.toolSize ui
+    check "toolbar: a tool is a target a finger can hit" (side >= ui.Theme.Target && side >= ui.Theme.ControlHeight)
+    check "toolbar: the separator is narrower than a tool and the tools do not overlap" (placed |> List.pairwise |> List.forall (fun ((_, x, w), (_, x2, _)) -> x + w <= x2 + 0.01f) && (let (_, _, w) = placed.[2] in w < side))
+    check "toolbar: the width is where the last entry ends, and a pane that is empty has none" (Toolbar.width ui entries = (let (_, x, w) = List.last placed in x + w) && Toolbar.width ui [] = 0.0f)
+    check "toolbar: a touch screen makes the tools larger" (Toolbar.toolSize { ui with Theme = Theme.touch Theme.dark } >= 44.0f)
+    // a click on a tool that is on, and on one that is off
+    let d = Hit.Dispatcher()
+    let click (x: float32) =
+        let p = Vec2.create x (side * 0.5f)
+        d.Handle(bar, PointerMove p) |> ignore
+        d.Handle(bar, PointerDown(p, 0)) |> ignore
+        d.Handle(bar, PointerUp(p, 0)) |> ignore
+    let at (i: int) = let (_, x, w) = placed.[i] in x + w * 0.5f
+    click (at 3)
+    click (at 1)
+    check "toolbar: a click does what the tool does; a click on a tool that is off does nothing" (List.ofSeq done_ = [ "up" ])
+
 // ── 7c. the shell ──────────────────────────────────────────────────────────
 let shellTests () =
     reset ()
@@ -361,6 +437,11 @@ let shellTests () =
     check "shell: the page is a tab panel named after the selected item" (all |> Array.exists (fun s -> s.Id = "app/page" && s.Role = Role.TabPanel && s.Name = "Milling"))
     check "shell: the application's name is the heading of the page" (all |> Array.exists (fun s -> s.Role = Role.Heading 1 && s.Name = "Cerro Alto"))
     check "shell: a badge is capped" (Shell.badgeText 142 = "99+" && Shell.badgeText 7 = "7")
+    // a message is announced politely; the chips of the status bar (a clock) are not
+    let announced (f: Shell.Frame) (w: Vec2) = nodes (Shell.view ui "app" f w Empty) |> Array.filter (fun s -> s.Live <> Live.Off)
+    check "shell: the live region is there before there is anything to say, and it is polite" (announced frame size |> Array.map (fun s -> s.Id, s.Name, s.Live) = [| "app/announce", "", Live.Polite |])
+    check "shell: a message is what the live region says" (announced { frame with Announce = "Saved" } size |> Array.map (fun s -> s.Name) = [| "Saved" |])
+    check "shell: the live region is there on a phone too, where there is no status bar" (announced { frame with Announce = "Saved" } (Vec2.create 390.0f 844.0f) |> Array.map (fun s -> s.Name) = [| "Saved" |])
     // the keyboard and the pointer
     (find "app/nav/milling" scene).Act SemanticAction.Increment
     check "shell: the arrow goes to the next item" (chosen.Value = "alarms")
@@ -719,6 +800,15 @@ let gridTests () =
     check "grid: a click on a row that is not a total selects it in the column that is selected" (shown.Value.Selected = Some(1, 2))
     click 300.0f 10.0f
     check "grid: a click on the header of a column that is a total folds or opens it (column 0 is one)" (log.Value = "col 0")
+    // sorting: the header of a column that is no total says so, and the column that is sorted by is marked
+    let sorted = ref -1
+    let plain = Grid.viewSorted (mkUi ()) "grid" "Ledger" None (fun c -> sorted.Value <- c) (props (sel 4 2))
+    let marked = Grid.viewSorted (mkUi ()) "grid" "Ledger" (Some(1, true)) ignore (props (sel 4 2))
+    let d2 = Hit.Dispatcher()
+    d2.Handle(plain, PointerMove(at 420.0f 10.0f)) |> ignore
+    d2.Handle(plain, PointerDown(at 420.0f 10.0f, 0)) |> ignore
+    check "grid: a press on the header of a column that is no total is told to onSort, with its place (column 1)" (sorted.Value = 1)
+    check "grid: the column that is sorted by is marked in its header, and a grid without a sort draws what it drew" (countNodes marked > countNodes plain && countNodes (Grid.view (mkUi ()) "grid" "Ledger" (props (sel 4 2))) = countNodes plain)
     // the wheel
     d.Handle(scene, PointerMove(at 300.0f 100.0f)) |> ignore
     d.Handle(scene, Scroll(at 0.0f 3.0f)) |> ignore
@@ -756,6 +846,26 @@ let textTests () =
     let plain = Ui.root ui (fun k -> keys2.Add k) (Group [ Label.view ui Label.Caption "x" ])
     (match plain with Reactive(h, _) -> h (TextInput "a") |> ignore; h (KeyDown "Enter") |> ignore | _ -> ())
     check "text: root does not hear text, only keys" (List.ofSeq keys2 = [ "Enter" ])
+
+let chartTests () =
+    let dark, light = ChartTheme.ofTheme Theme.dark, ChartTheme.ofTheme Theme.light
+    check "charts: the series start with the indicator of the page's theme, and there are six colours" (dark.Palette.Length = 6 && dark.Palette.[0] = Theme.dark.Indicator && light.Palette.[0] = Theme.light.Indicator)
+    check "charts: the background, the plot, the text and the tones are the theme's" (dark.Background = Theme.dark.Background && dark.Plot = Theme.dark.Surface && dark.Text = Theme.dark.Text && dark.Up = Theme.dark.Success && dark.Down = Theme.dark.Danger)
+    check "charts: the dark theme and the light one make charts that differ" (dark.Background <> light.Background && dark.Text <> light.Text)
+    reset ()
+    let ui = mkUi ()
+    let spec = Plot.create |> Plot.title "MRR" |> Plot.categories [ "Jan"; "Feb"; "Mar" ] |> Plot.bars "Pro" [ 4.0; 6.0; 5.0 ] |> Plot.bars "Team" [ 2.0; 3.0; 3.5 ]
+    let heard = ref (Some Vec2.zero)
+    let view hidden pointer = Chart.view ui hidden pointer (fun p -> heard.Value <- p) ignore spec 400.0f 240.0f
+    let chart = view [] None
+    check "charts: a chart is an image named by its title" (let s = find "plot" chart in s.Role = Role.Image && s.Name = "MRR")
+    let d = Hit.Dispatcher()
+    d.Handle(chart, PointerMove(Vec2.create 120.0f 100.0f)) |> ignore
+    check "charts: the pointer over the chart is told to the application, where it is in the chart" (heard.Value = Some(Vec2.create 120.0f 100.0f))
+    d.Handle(chart, PointerLeave(Vec2.create 120.0f 100.0f)) |> ignore
+    check "charts: and when it leaves" (heard.Value = None)
+    check "charts: the pointer over a mark lights it and shows its card" (countNodes (view [] (Some(Vec2.create 120.0f 200.0f))) > countNodes chart || countNodes (view [] (Some(Vec2.create 60.0f 100.0f))) > countNodes chart)
+    check "charts: a series that is switched off is not drawn" (countNodes (view [ "Team" ] None) < countNodes chart)
 
 let propertiesTests () =
     let ui = mkUi ()
@@ -805,6 +915,53 @@ let propertiesTests () =
     let big = Label.viewSized ui Label.Body (ValueSome 40.0f) "Hello"
     check "properties: a label of its own font size is taller than the body text" ((size big).H > (size (Label.view ui Label.Body "Hello")).H + 10.0f)
 
+type private Counter = { Count: int; Window: Vec2; Asking: bool }
+type private CounterMsg = Inc | Ask | Done | Resized of Vec2 | Gui of UiMsg
+
+let hostTests () =
+    let program : Program<Counter, CounterMsg> =
+        { Update =
+            (fun m msg ->
+                match msg with
+                | Inc -> { m with Count = m.Count + 1 }
+                | Ask -> { m with Asking = true }
+                | Done -> { m with Asking = false }
+                | Resized s -> { m with Window = s }
+                | Gui _ -> m)
+          Lift = Gui
+          Unlift = (function Gui u -> Some u | _ -> None)
+          Focus = (fun before after -> if not before.Asking && after.Asking then Some "answer" elif before.Asking && not after.Asking then Some "list" else None)
+          Theme = (fun size m -> if size.X < 400.0f then Theme.touch Theme.dark elif m.Count > 100 then Theme.light else Theme.dark)
+          Fit = (fun size m -> if size.X <> m.Window.X || size.Y <> m.Window.Y then Some(Resized size) else None)
+          View = (fun ui _ m -> Label.view ui Label.Body (string m.Count)) }
+    let mutable now = 0.0
+    let clock () = now <- now + 2.0; now
+    let host = Host<Counter, CounterMsg>(TextEngine.approximate, program, { Count = 0; Window = Vec2.zero; Asking = false }, clock)
+    host.Dispatch Inc
+    host.Dispatch Inc
+    check "host: a message is handled at once, and counted" (host.Model.Count = 2 && host.Version = 2)
+    check "host: what a message cost is what the clock says" (host.LastUpdateMs = 2.0)
+    host.Dispatch(Gui(UiMsg.Focus "a"))
+    host.Dispatch(Gui(UiMsg.Hover "b"))
+    check "host: the toolkit's messages move the state of the pointer and the focus, which the host holds" (host.State.Focus = Some "a" && host.State.Hover = Some "b")
+    host.Dispatch Ask
+    check "host: a model that changed its mode is asked where the focus goes, and it goes there" (host.State.Focus = Some "answer")
+    host.Dispatch Done
+    check "host: and where it goes when the mode is over" (host.State.Focus = Some "list")
+    host.Dispatch Inc
+    check "host: a message that changes no mode leaves the focus alone" (host.State.Focus = Some "list")
+    let size = Vec2.create 800.0f 600.0f
+    host.Build(0.0f, size) |> ignore
+    check "host: a window of another size is told to the model before the scene is built" (host.Model.Window = size && host.Version = 8)
+    host.Build(0.0f, size) |> ignore
+    check "host: and only once" (host.Version = 8)
+    let scene = host.Build(0.0f, Vec2.create 360.0f 640.0f)
+    check "host: the window is the size it was told" (host.Model.Window.X = 360.0f && (match Resolve.bounds (Resolve.resolve TextEngine.approximate 10000.0f scene) with Some b -> b.H > 0.0f | None -> false))
+    // the theme is the program's for the size and the model: what it chose reaches the widgets of the scene
+    let drawn (h: Host<Counter, CounterMsg>) (w: float32) = Resolve.bounds (Resolve.resolve TextEngine.approximate 10000.0f (h.Build(0.0f, Vec2.create w 600.0f))) |> Option.map (fun b -> b.H)
+    let host2 = Host<Counter, CounterMsg>(TextEngine.approximate, { program with View = (fun ui _ _ -> Button.view ui "b" (Button.make "x" ignore)) }, { Count = 0; Window = Vec2.zero; Asking = false }, clock)
+    check "host: the program's theme is for the size of the window: a button is as high as a finger on a phone, and not on a desktop" (drawn host2 800.0f <> drawn host2 360.0f)
+
 let suites : Test list =
     [ testList "Widgets"
         [ section "Theme contrast" contrastTests
@@ -815,6 +972,7 @@ let suites : Test list =
           section "Scrolling" scrollTests
           section "What changes with the clock" clockTests
           section "Tabs" tabsTests
+          section "Toolbar" toolbarTests
           section "The shell" shellTests
           section "The compact shell" compactShellTests
           section "A touch screen" touchTests
@@ -822,4 +980,6 @@ let suites : Test list =
           section "Tree" treeTests
           section "The grid" gridTests
           section "Typed text" textTests
+          section "The host" hostTests
+          section "Charts" chartTests
           section "Property widgets" propertiesTests ] ]

@@ -23,10 +23,13 @@ and a widget is a function from a model and a theme to a scene.
 | `Label`, `Divider`, `Panel`, `Button`, `CheckBox`, `Toggle`, `ProgressBar`, `Slider`, `TextField`, `ScrollView`, `Dropdown` | the controls |
 | `Properties` | the rows of an inspector: a number with a step, a choice, a colour of a palette, an angle, a section |
 | `Tabs` | a strip of tabs (the panel under it is the application's) |
+| `Toolbar` | a row of icon buttons (tools that are on or off, separators; the keys of a toolbar) |
+| `Host`, `Program` | what an application that runs on a canvas holds: the model, the state of the pointer and the focus, the focus a model asks for, the size of the window, the theme for it |
 | `Tree` | a tree of nodes with a level, open and closed nodes, a selection and the keys of a tree (Right opens or steps in, Left closes or steps out); it draws only the rows of its window |
 | `Grid` | a table of any size: it draws what is in the window |
 | `Shell` | the frame of an application: a header with a title and chips, a navigation of areas with a badge each (the worst alarm of an area), an alarm banner, the page, a status bar; the navigation is a tab list a keyboard and a screen reader can use; under 640 pixels it is compact: a menu button and a drawer instead of the navigation, the status chips at the foot of the drawer, targets of 44 pixels |
 | `Box` | the boxes of a terminal UI (Amano.Tui `Block`): plain, rounded, double, heavy, dashed, corner brackets and notched lines, with a title and a footer that sit in the line and cut it |
+| `ChartTheme`, `Chart` (`FSharp.Gui.Charts`, a project of its own) | the colours of a chart from the theme of the page, and a chart of `FSharp.Graphics.Plot` that hears the pointer and lights what is under it |
 
 ## Build and test
 
