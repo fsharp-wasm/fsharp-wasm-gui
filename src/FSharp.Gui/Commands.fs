@@ -65,6 +65,7 @@ module Commands =
 type PaletteState = { Query: TextBuf; Index: int }
 
 /// What a key does to an open palette.
+[<RequireQualifiedAccess>]
 type PaletteOutcome<'msg> =
     /// the palette stays open, in this state
     | Stay of PaletteState
@@ -87,18 +88,18 @@ module Palette =
     /// What a key does while the palette is open: Escape leaves, Enter does the lit command when it can be done, Up and Down move, and every other key is the query's (the keys of `TextBuf`).
     let key (shift: bool) (all: Command<'m, 'a> list) (model: 'm) (k: string) (p: PaletteState) : PaletteOutcome<'a> =
         match k with
-        | "Escape" -> Close
+        | "Escape" -> PaletteOutcome.Close
         | "Enter" ->
             let found, lit = hits all model p
             (match List.tryItem lit found with
-             | Some c when c.Enabled model -> Do(c.Run model)
-             | _ -> Close)
-        | "Up" -> Stay { p with Index = max 0 (p.Index - 1) }
-        | "Down" -> Stay { p with Index = p.Index + 1 }
+             | Some c when c.Enabled model -> PaletteOutcome.Do(c.Run model)
+             | _ -> PaletteOutcome.Close)
+        | "Up" -> PaletteOutcome.Stay { p with Index = max 0 (p.Index - 1) }
+        | "Down" -> PaletteOutcome.Stay { p with Index = p.Index + 1 }
         | _ ->
             match TextBuf.key shift k p.Query with
-            | Some q -> Stay { Query = q; Index = 0 }
-            | None -> Stay p
+            | Some q -> PaletteOutcome.Stay { Query = q; Index = 0 }
+            | None -> PaletteOutcome.Stay p
 
     /// A text the platform typed (an umlaut, `@` of AltGr) goes into the query.
     let text (t: string) (p: PaletteState) : PaletteState = { Query = TextBuf.typed t p.Query; Index = 0 }

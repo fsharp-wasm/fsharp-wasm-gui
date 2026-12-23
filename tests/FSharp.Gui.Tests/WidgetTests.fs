@@ -273,7 +273,7 @@ let paletteTests () =
     reset ()
     let none, some = { Selected = false; Grid = false }, { Selected = true; Grid = false }
     let press (k: string) (m: Doc) (p: PaletteState) = Palette.key false docCommands m k p
-    let stay (o: PaletteOutcome<DocMsg>) = (match o with Stay p -> p | _ -> failwith "expected Stay")
+    let stay (o: PaletteOutcome<DocMsg>) = (match o with PaletteOutcome.Stay p -> p | _ -> failwith "expected Stay")
     let typed = Palette.start |> Palette.text "co" 
     check "typing goes into the query and lights the first hit" (typed.Query.Text = "co" && typed.Index = 0)
     let found, lit = Palette.hits docCommands some typed
@@ -281,11 +281,11 @@ let paletteTests () =
     let down = stay (press "Down" some Palette.start)
     check "Down moves the light, Up moves it back, and not above the first" (down.Index = 1 && (stay (press "Up" some down)).Index = 0 && (stay (press "Up" some Palette.start)).Index = 0)
     check "the light stays inside the list however far Down went" (snd (Palette.hits docCommands some { Palette.start with Index = 50 }) = 3)
-    check "Enter does the lit command" (press "Enter" some Palette.start = Do Cut)
-    check "Enter on a command that cannot be done now only closes" (press "Enter" none (Palette.start |> Palette.text "cut") = Close)
-    check "Escape closes" (press "Escape" some typed = Close)
+    check "Enter does the lit command" (press "Enter" some Palette.start = PaletteOutcome.Do Cut)
+    check "Enter on a command that cannot be done now only closes" (press "Enter" none (Palette.start |> Palette.text "cut") = PaletteOutcome.Close)
+    check "Escape closes" (press "Escape" some typed = PaletteOutcome.Close)
     check "the keys of a line of text are the query's: a character, Backspace, the caret" ((stay (press "x" some typed)).Query.Text = "cox" && (stay (press "Backspace" some typed)).Query.Text = "c" && (stay (press "Left" some typed)).Query.Caret = 1)
-    check "a key that is not the line's changes nothing" (press "F5" some typed = Stay typed)
+    check "a key that is not the line's changes nothing" (press "F5" some typed = PaletteOutcome.Stay typed)
     // the scene: the row that is pressed runs its command and closes
     let ui = mkUi ()
     let closed, ran = ref 0, ResizeArray<DocMsg>()
