@@ -35,9 +35,29 @@ module Grid =
     type Frame = { Rows: int; Cols: int; Width: float32; Height: float32; Metrics: Metrics }
 
     /// Where the grid is scrolled to, and which cell is selected.
-    type State = { OffsetX: float32; OffsetY: float32; Selected: (int * int) option }
+    /// `Selected` is the cell that has the cursor.  `Anchor` is the cell where a range started, when the selection is more than one cell: the range is the rectangle between the two.
+    type State = { OffsetX: float32; OffsetY: float32; Selected: (int * int) option; Anchor: (int * int) option }
 
-    let start : State = { OffsetX = 0.0f; OffsetY = 0.0f; Selected = None }
+    let start : State = { OffsetX = 0.0f; OffsetY = 0.0f; Selected = None; Anchor = None }
+
+    /// The selection as a rectangle, first row, first column, last row, last column (both included): the cursor's cell alone, or the cells between the anchor and the cursor.
+    let span (s: State) : (int * int * int * int) option =
+        s.Selected
+        |> Option.map (fun (r, c) ->
+            let ar, ac = defaultArg s.Anchor (r, c)
+            min r ar, min c ac, max r ar, max c ac)
+
+    /// How many cells the selection holds (0 when none is selected).
+    let selectedCount (s: State) : int =
+        match span s with
+        | Some(r0, c0, r1, c1) -> (r1 - r0 + 1) * (c1 - c0 + 1)
+        | None -> 0
+
+    /// Whether a cell is in the selection.
+    let contains (s: State) (r: int) (c: int) : bool =
+        match span s with
+        | Some(r0, c0, r1, c1) -> r >= r0 && r <= r1 && c >= c0 && c <= c1
+        | None -> false
 
     let private bodyWidth (f: Frame) : float32 = Scalar.max' 0.0f (f.Width - f.Metrics.HeaderWidth)
     let private bodyHeight (f: Frame) : float32 = Scalar.max' 0.0f (f.Height - f.Metrics.HeaderHeight)
@@ -93,9 +113,12 @@ module Grid =
         | Ignored
 
     /// The keys of a grid, by the toolkit's names (`Ui.keyName`): the arrows, Page Up and Page Down, Home and End (the first and last column of the row) move the selection and
-    /// scroll it into view; Enter opens the cell; Space opens or folds the row, with Shift the column.
+    /// scroll it into view, and with Shift they stretch it into a range from where it was; Enter opens the cell; Space opens or folds the row, with Shift the column.
     let key (f: Frame) (shift: bool) (name: string) (s: State) : Key =
-        let go (r: int) (c: int) = Moved(reveal f r c { s with Selected = Some(r, c) })
+        // Shift keeps the cell where the range started (or the cell the cursor was on), every other move leaves the range
+        let go (r: int) (c: int) =
+            let anchor = if shift then (match s.Anchor with Some _ -> s.Anchor | None -> s.Selected) else None
+            Moved(reveal f r c { s with Selected = Some(r, c); Anchor = anchor })
         match s.Selected with
         | _ when f.Rows = 0 || f.Cols = 0 -> Ignored
         | None ->
@@ -177,6 +200,9 @@ module Grid =
         let selRow = (match s.Selected with Some(r, _) -> r | None -> -1)
         let selCol = (match s.Selected with Some(_, c) -> c | None -> -1)
         let tint = Color.withAlpha 0.18f th.Accent
+        let spanned = span s
+        let inRows (r: int) = (match spanned with Some(a, _, b, _) -> r >= a && r <= b | None -> false)
+        let inCols (c: int) = (match spanned with Some(_, a, _, b) -> c >= a && c <= b | None -> false)
         let right (color: Color) : TextStyle = { Ui.textStyle ui fs color with Wrap = true; Align = TextAlign.Right }
         let left (color: Color) : TextStyle = { Ui.textStyle ui fs color with Wrap = true }
 
@@ -194,6 +220,13 @@ module Grid =
                             yield shift (colX j + 8.0f) (y + ty) (Clip(Rect.create 0.0f 0.0f (m.ColWidth - 16.0f) lineH, Text(cell.Text, (if cell.Left then left else right) (if cell.Muted then th.TextMuted else th.Text))))
                 for j in 0 .. nc - 1 do
                     yield rectangle { bounds (colX j + m.ColWidth - 1.0f) 0.0f 1.0f bh; fill th.Border }
+                // a range: the part of it that is in the window, tinted and framed; the cell with the cursor is drawn over it
+                match spanned with
+                | Some(a, b, z, y) when selectedCount s > 1 ->
+                    let ra, rz, ca, cy = max a r0, min z r1, max b c0, min y c1
+                    if ra <= rz && ca <= cy then
+                        yield rectangle { bounds (colX (ca - c0) + 1.0f) (rowY (ra - r0) + 1.0f) (float32 (cy - ca + 1) * m.ColWidth - 2.0f) (float32 (rz - ra + 1) * m.RowHeight - 2.0f); fill tint; stroke th.Focus 1.0f }
+                | _ -> ()
                 if selRow >= r0 && selRow <= r1 && selCol >= c0 && selCol <= c1 then
                     yield rectangle { bounds (colX (selCol - c0) + 1.0f) (rowY (selRow - r0) + 1.0f) (m.ColWidth - 2.0f) (m.RowHeight - 2.0f); fill tint; stroke th.Focus 2.0f }
                     match editor with
@@ -207,7 +240,7 @@ module Grid =
                     let y = rowY i
                     let line = rows.[i]
                     if line.Group then yield rectangle { bounds 0.0f y m.HeaderWidth m.RowHeight; fill quiet }
-                    if r0 + i = selRow then yield rectangle { bounds 0.0f y m.HeaderWidth m.RowHeight; fill tint }
+                    if inRows (r0 + i) then yield rectangle { bounds 0.0f y m.HeaderWidth m.RowHeight; fill tint }
                     yield rectangle { bounds 0.0f (y + m.RowHeight - 1.0f) m.HeaderWidth 1.0f; fill th.Border }
                     let indent = 10.0f + float32 line.Level * 16.0f
                     if line.Group then yield caret line.Open th.Text (indent) (y + m.RowHeight * 0.5f)
@@ -222,7 +255,7 @@ module Grid =
                     let x = colX j
                     let line = cols.[j]
                     if line.Group then yield rectangle { bounds x 0.0f m.ColWidth m.HeaderHeight; fill quiet }
-                    if c0 + j = selCol then yield rectangle { bounds x 0.0f m.ColWidth m.HeaderHeight; fill tint }
+                    if inCols (c0 + j) then yield rectangle { bounds x 0.0f m.ColWidth m.HeaderHeight; fill tint }
                     if line.Group then yield caret line.Open th.Text (x + 8.0f) (m.HeaderHeight * 0.5f)
                     let sortedUp = (match sort with Some(sc, up) when sc = c0 + j -> ValueSome up | _ -> ValueNone)
                     if sortedUp.IsSome then yield chevron sortedUp.Value th.Text (x + 8.0f) (m.HeaderHeight * 0.5f)
@@ -267,6 +300,9 @@ module Grid =
                 Ui.focusRing ui id f.Width f.Height th.Radius
             ]
 
+        // the state as a drag has left it: the press and every move that follows are one gesture on the closure that took the press (the router keeps it until the release), so the range
+        // is built on this and not on `s`, which is the state of the frame that was drawn when the button went down
+        let drag : State option ref = ref None
         let handle (e: InputEvent) : bool =
             match e with
             | Scroll d ->
@@ -279,17 +315,39 @@ module Grid =
             | PointerDown(pt, 0) ->
                 ui.Send(ui.Lift(UiMsg.Focus id))
                 (match hit f s pt.X pt.Y with
-                 | InBody(r, c) -> if s.Selected = Some(r, c) then p.OnOpen r c else p.OnState(reveal f r c { s with Selected = Some(r, c) })
+                 | InBody(r, c) ->
+                    if ui.State.Shift && s.Selected.IsSome then
+                        // Shift+click stretches the selection from where it started
+                        let next = reveal f r c { s with Selected = Some(r, c); Anchor = (match s.Anchor with Some _ -> s.Anchor | None -> s.Selected) }
+                        drag.Value <- Some next
+                        p.OnState next
+                    elif s.Selected = Some(r, c) && s.Anchor.IsNone then p.OnOpen r c
+                    else
+                        let next = reveal f r c { s with Selected = Some(r, c); Anchor = None }
+                        drag.Value <- Some next
+                        p.OnState next
                  | InRowHeader r ->
                     if (p.Row r).Group then p.OnToggleRow r
-                    else p.OnState(reveal f r (max 0 selCol) { s with Selected = Some(r, max 0 selCol) })
+                    else p.OnState(reveal f r (max 0 selCol) { s with Selected = Some(r, max 0 selCol); Anchor = None })
                  | InColHeader c -> if (p.Col c).Group then p.OnToggleCol c else onSort c
                  | Corner | Outside -> ())
                 true
+            | PointerMove pt when drag.Value.IsSome ->
+                let cur = drag.Value.Value
+                (match hit f cur pt.X pt.Y with
+                 | InBody(r, c) when cur.Selected <> Some(r, c) ->
+                    let next = { cur with Selected = Some(r, c); Anchor = (match cur.Anchor with Some _ -> cur.Anchor | None -> cur.Selected) }
+                    drag.Value <- Some next
+                    p.OnState next
+                 | _ -> ())
+                true
+            | PointerUp _ when drag.Value.IsSome -> drag.Value <- None; true
             | _ -> false
 
         let describe =
-            if selRow >= 0 && selRow < f.Rows && selCol >= 0 && selCol < f.Cols then (p.Row selRow).Label + ", " + (p.Col selCol).Label + ": " + (p.Cell selRow selCol).Text
+            if selRow >= 0 && selRow < f.Rows && selCol >= 0 && selCol < f.Cols then
+                (p.Row selRow).Label + ", " + (p.Col selCol).Label + ": " + (p.Cell selRow selCol).Text
+                + (match spanned with Some(a, b, z, y) when selectedCount s > 1 -> sprintf " (%d rows by %d columns selected)" (z - a + 1) (y - b + 1) | _ -> "")
             else ""
         let act (a: SemanticAction) =
             match a with

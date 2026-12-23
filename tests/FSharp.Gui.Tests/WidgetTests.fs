@@ -884,6 +884,38 @@ let gridTests () =
     check "grid: a click on a row that is not a total selects it in the column that is selected" (shown.Value.Selected = Some(1, 2))
     click 300.0f 10.0f
     check "grid: a click on the header of a column that is a total folds or opens it (column 0 is one)" (log.Value = "col 0")
+    // ranges: Shift and the arrows, Shift and a click, a drag
+    check "grid: a lone cell is a range of one, and nothing selected has none" (Grid.span (sel 3 4) = Some(3, 4, 3, 4) && Grid.span Grid.start = None && Grid.selectedCount (sel 3 4) = 1 && Grid.selectedCount Grid.start = 0)
+    let stretched = (match Grid.key f true "Down" (sel 3 4) with Grid.Moved s -> s | _ -> Grid.start)
+    check "grid: Shift and an arrow starts a range at the cell the cursor was on" (stretched.Selected = Some(4, 4) && stretched.Anchor = Some(3, 4) && Grid.span stretched = Some(3, 4, 4, 4))
+    let wider = (match Grid.key f true "Right" stretched with Grid.Moved s -> s | _ -> Grid.start)
+    check "grid: and goes on from where it started, up as well as down: a range is the rectangle between the anchor and the cursor" (Grid.span wider = Some(3, 4, 4, 5) && Grid.selectedCount wider = 4 && (match Grid.key f true "Up" (match Grid.key f true "Up" wider with Grid.Moved s -> s | _ -> wider) with Grid.Moved s -> Grid.span s = Some(2, 4, 3, 5) | _ -> false))
+    check "grid: a move without Shift leaves the range and takes the cursor alone" (match Grid.key f false "Down" wider with Grid.Moved s -> s.Anchor = None && Grid.span s = Some(5, 5, 5, 5) | _ -> false)
+    check "grid: a cell is in the range when it is in the rectangle" (Grid.contains wider 3 5 && Grid.contains wider 4 4 && not (Grid.contains wider 5 4) && not (Grid.contains wider 3 3))
+    let rangeScene = Grid.view (mkUi ()) "grid" "Ledger" (props wider)
+    check "grid: a range is announced in the value of the region" ((find "grid" rangeScene).Value.EndsWith "(2 rows by 2 columns selected)")
+    let cellX (c: int) = 240.0f + float32 c * 112.0f + 10.0f
+    let cellY (r: int) = 32.0f + float32 r * 28.0f + 10.0f
+    let shiftUi = (let u = mkUi () in { u with State = { u.State with Shift = true } })
+    let shiftScene = Grid.view shiftUi "grid" "Ledger" (props (sel 1 0))
+    let d3 = Hit.Dispatcher()
+    d3.Handle(shiftScene, PointerMove(at (cellX 2) (cellY 3))) |> ignore
+    d3.Handle(shiftScene, PointerDown(at (cellX 2) (cellY 3), 0)) |> ignore
+    check "grid: Shift and a click stretches the selection from the cell that had the cursor" (shown.Value.Anchor = Some(1, 0) && shown.Value.Selected = Some(3, 2))
+    // a drag: the press selects, the moves that follow stretch the range from the press, and the release ends the gesture
+    let dragScene = Grid.view (mkUi ()) "grid" "Ledger" (props (sel 0 3))
+    let d4 = Hit.Dispatcher()
+    d4.Handle(dragScene, PointerMove(at (cellX 0) (cellY 2))) |> ignore
+    d4.Handle(dragScene, PointerDown(at (cellX 0) (cellY 2), 0)) |> ignore
+    check "grid: a press on a cell selects it alone" (shown.Value.Selected = Some(2, 0) && shown.Value.Anchor = None)
+    d4.Handle(dragScene, PointerMove(at (cellX 1) (cellY 4))) |> ignore
+    check "grid: moving with the button down makes a range from the press to the cell under the pointer" (shown.Value.Anchor = Some(2, 0) && shown.Value.Selected = Some(4, 1))
+    d4.Handle(dragScene, PointerMove(at (cellX 2) (cellY 5))) |> ignore
+    check "grid: and follows it on, from the same cell" (shown.Value.Anchor = Some(2, 0) && shown.Value.Selected = Some(5, 2))
+    d4.Handle(dragScene, PointerUp(at (cellX 2) (cellY 5), 0)) |> ignore
+    shown.Value <- Grid.start
+    d4.Handle(dragScene, PointerMove(at (cellX 3) (cellY 6))) |> ignore
+    check "grid: after the release a move is only a move" (shown.Value = Grid.start)
     // sorting: the header of a column that is no total says so, and the column that is sorted by is marked
     let sorted = ref -1
     let plain = Grid.viewSorted (mkUi ()) "grid" "Ledger" None (fun c -> sorted.Value <- c) (props (sel 4 2))
