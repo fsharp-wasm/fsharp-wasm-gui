@@ -301,7 +301,7 @@ let paletteTests () =
     d.Handle(scene, PointerMove outside) |> ignore
     d.Handle(scene, PointerDown(outside, 0)) |> ignore
     check "a press on the backdrop closes it, and runs nothing" (closed.Value = 2 && ran.Count = 1)
-    check "the palette is named for a screen reader" ((nodes scene |> Array.exists (fun s -> s.Id = "palette" && s.Name.StartsWith "Command palette")))
+    check "the palette is named for a screen reader" ((nodes scene |> Array.exists (fun s -> s.Id = Palette.id && s.Name.StartsWith "Command palette")))
 
 let scrollTests () =
     reset ()
