@@ -247,13 +247,19 @@ module Slider =
 module TextField =
     type Props = { Value: string; Placeholder: string; Width: float32 }
 
-    /// `name` is the accessible name (the placeholder disappears when typing and is no name); `onChange` receives the text
-    /// when the platform's own input element edits it (a browser: the overlay's `<input>`).  `selected`: the whole text is selected (a name that has just been asked for, which the first
-    /// character typed replaces): it is drawn with a highlight behind it.
-    let viewSelected (ui: Ui<'m>) (id: string) (name: string) (onChange: string -> unit) (selected: bool) (p: Props) : Scene =
+    /// A field whose caret and selection are the application's: `Caret` is where typing goes and `Anchor` where the selection began (equal: none), both positions between the UTF-16 units of
+    /// `Value` (the model is `TextBuf` of FSharp.Wasm.Edit; the gui is told the positions and does not depend on it).
+    /// `Height` 0 is the height of a control of the theme (a cell of a table gives its own); `Active`: being written now, so it is drawn as the focus is in it whatever the toolkit says (the keys
+    /// of a canvas go to the application, not to a field).
+    type EditProps = { Value: string; Placeholder: string; Width: float32; Height: float32; Caret: int; Anchor: int; Active: bool }
+
+    /// The text field of an application that holds the caret itself: the selection is drawn behind the text, the caret blinks at its place, and the text is scrolled to keep the caret in
+    /// view.  A press places the caret (`onCaret index false`) and a drag extends the selection (`onCaret index true`); the index is the character boundary nearest to the pointer.
+    /// `name` is the accessible name; `onChange` receives the text when the platform's own input element edits it (a browser: the overlay's `<input>`).
+    let viewEditing (ui: Ui<'m>) (id: string) (name: string) (onChange: string -> unit) (onCaret: int -> bool -> unit) (p: EditProps) : Scene =
         let th = ui.Theme
-        let focused = Ui.isFocused ui id
-        let h = th.ControlHeight
+        let focused = p.Active || Ui.isFocused ui id
+        let h = if p.Height > 0.0f then p.Height else th.ControlHeight
         let box =
             rectangle {
                 bounds 0.0f 0.0f p.Width h
@@ -261,29 +267,75 @@ module TextField =
                 fill th.Background
                 stroke (if focused then th.Focus else th.Control) (if focused then 2.0f else 1.0f)
             }
+        let fs = th.FontSize
+        let caret, anchor = max 0 (min p.Value.Length p.Caret), max 0 (min p.Value.Length p.Anchor)
+        let lo, hi = min caret anchor, max caret anchor
+        let widthTo (i: int) : float32 = if i <= 0 then 0.0f else Ui.textWidth ui fs (p.Value.Substring(0, i))
+        let inner = p.Width - 20.0f
+        // scrolled just far enough that the caret is in view
+        let scroll = Scalar.max' 0.0f (widthTo caret + 2.0f - inner)
+        let ty = (h - fs * 1.2f) * 0.5f
         let shown = if p.Value.Length = 0 then p.Placeholder else p.Value
         let color = if p.Value.Length = 0 then th.TextMuted else th.Text
-        let ty = (h - th.FontSize * 1.2f) * 0.5f
-        let label = Scene.translate 10.0f ty (Text(shown, Ui.textStyle ui th.FontSize color))
+        let label = Scene.translate (10.0f - scroll) ty (Text(shown, Ui.textStyle ui fs color))
         let highlight =
-            if selected && p.Value.Length > 0 then rectangle { bounds 8.0f (ty - 1.0f) (Ui.textWidth ui th.FontSize p.Value + 4.0f) (th.FontSize * 1.2f + 2.0f); radius 2.0f; fill (Color.withAlpha 0.4f th.Accent) }
+            if hi > lo then
+                let x0, x1 = widthTo lo, widthTo hi
+                rectangle { bounds (10.0f - scroll + x0 - 1.0f) (ty - 1.0f) (x1 - x0 + 2.0f) (fs * 1.2f + 2.0f); radius 2.0f; fill (Color.withAlpha 0.35f th.Focus) }
             else Empty
         let caretOn = focused && (int (ui.Time / 500.0f)) % 2 = 0
-        let caret =
-            if caretOn then
-                let x = 10.0f + Ui.textWidth ui th.FontSize p.Value + 1.0f
-                rectangle { bounds x (ty - 1.0f) 1.5f (th.FontSize * 1.2f + 2.0f); fill th.Text }
+        let caretBar =
+            if caretOn then rectangle { bounds (10.0f - scroll + widthTo caret) (ty - 1.0f) 1.5f (fs * 1.2f + 2.0f); fill th.Text }
             else Empty
         // the caret depends on the clock, in steps of 500 ms (see `caretOn`): say so, and a host that draws only what changed wakes up at each step and sleeps in between
-        let blinking = if focused then Animated({ Transition.loop (Transition.linear 1000) with Easing = Steps(2, JumpStart) }, caret) else Empty
+        let blinking = if focused then Animated({ Transition.loop (Transition.linear 1000) with Easing = Steps(2, JumpStart) }, caretBar) else Empty
         let clipped = Clip(Rect.create 0.0f 0.0f p.Width h, Group [ highlight; label; blinking ])
+        // the character boundary nearest to a pointer at `x` (local to the field), never inside a surrogate pair
+        let indexAt (x: float32) : int =
+            let target = x - 10.0f + scroll
+            let insidePair (i: int) = i > 0 && i < p.Value.Length && p.Value.[i] >= '\uDC00' && p.Value.[i] <= '\uDFFF'
+            let mutable best = 0
+            let mutable bestDist = abs target
+            for i in 1 .. p.Value.Length do
+                if not (insidePair i) then
+                    let d = abs (widthTo i - target)
+                    if d < bestDist then
+                        best <- i
+                        bestDist <- d
+            best
+        let dragging = ref false
+        let reactive =
+            Reactive(
+                (fun e ->
+                    match e with
+                    | PointerEnter _ -> ui.Send(ui.Lift(UiMsg.Hover id)); true
+                    | PointerLeave _ -> ui.Send(ui.Lift(UiMsg.Unhover id)); true
+                    | PointerDown(pt, 0) ->
+                        dragging.Value <- true
+                        ui.Send(ui.Lift(UiMsg.Press id))
+                        ui.Send(ui.Lift(UiMsg.Focus id))
+                        onCaret (indexAt pt.X) false
+                        true
+                    | PointerMove pt when dragging.Value -> onCaret (indexAt pt.X) true; true
+                    | PointerUp _ when dragging.Value ->
+                        dragging.Value <- false
+                        ui.Send(ui.Lift UiMsg.Release)
+                        true
+                    | _ -> false),
+                Cursor(CursorKind.Text, Ui.reach ui p.Width h (Group [ box; clipped ])))
         let act (a: SemanticAction) = match a with SemanticAction.SetText t -> onChange t | _ -> ()
-        Ui.semantic ui id Role.TextBox name (fun s -> { s with Value = p.Value; Description = p.Placeholder }) act
-            (Ui.interactive ui id ignore (Cursor(CursorKind.Text, Ui.reach ui p.Width h (Group [ box; clipped ]))))
+        Ui.semantic ui id Role.TextBox name (fun s -> { s with Value = p.Value; Description = p.Placeholder }) act reactive
+
+    /// `name` is the accessible name (the placeholder disappears when typing and is no name); `onChange` receives the text
+    /// when the platform's own input element edits it (a browser: the overlay's `<input>`).  `selected`: the whole text is selected (a name that has just been asked for, which the first
+    /// character typed replaces): it is drawn with a highlight behind it.  The caret is at the end of the text; for a caret that moves, `viewEditing`.
+    let viewSelected (ui: Ui<'m>) (id: string) (name: string) (onChange: string -> unit) (selected: bool) (p: Props) : Scene =
+        viewEditing ui id name onChange (fun _ _ -> ())
+            { Value = p.Value; Placeholder = p.Placeholder; Width = p.Width; Height = 0.0f; Caret = p.Value.Length; Anchor = (if selected then 0 else p.Value.Length); Active = false }
 
     let viewNamed (ui: Ui<'m>) (id: string) (name: string) (onChange: string -> unit) (p: Props) : Scene = viewSelected ui id name onChange false p
 
-    /// The text field named after its placeholder; prefer `viewNamed`.
+    /// The text field named after its placeholder or id; prefer `viewNamed`.
     let view (ui: Ui<'m>) (id: string) (p: Props) : Scene = viewNamed ui id (if p.Placeholder = "" then id else p.Placeholder) ignore p
 
 module ScrollView =
