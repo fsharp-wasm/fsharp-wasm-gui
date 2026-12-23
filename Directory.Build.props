@@ -4,6 +4,8 @@
   <PropertyGroup>
     <FSharpGraphicsRoot Condition="'$(FSharpGraphicsRoot)' == '' and '$(FSHARP_GRAPHICS_DIR)' != ''">$(FSHARP_GRAPHICS_DIR)</FSharpGraphicsRoot>
     <FSharpGraphicsRoot Condition="'$(FSharpGraphicsRoot)' == ''">$(MSBuildThisFileDirectory)lib/graphics</FSharpGraphicsRoot>
+    <FSharpWasmCoreRoot Condition="'$(FSharpWasmCoreRoot)' == '' and '$(FSHARP_WASM_CORE_DIR)' != ''">$(FSHARP_WASM_CORE_DIR)</FSharpWasmCoreRoot>
+    <FSharpWasmCoreRoot Condition="'$(FSharpWasmCoreRoot)' == ''">$(MSBuildThisFileDirectory)lib/fsharp-wasm-core</FSharpWasmCoreRoot>
   </PropertyGroup>
 
   <!-- Packages: a library project opts in with <IsPackable>true</IsPackable>, tests and demos do not.  `bash build/pack.sh [version]` packs them; nothing is published by it. -->
