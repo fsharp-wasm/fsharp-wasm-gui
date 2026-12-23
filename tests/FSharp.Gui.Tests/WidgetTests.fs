@@ -246,6 +246,63 @@ let editFieldTests () =
     d.Handle(scene, PointerMove (at 60.0f)) |> ignore
     check "edit field: a move after the release is no drag" (calls.Count = n)
 
+type private Doc = { Selected: bool; Grid: bool }
+type private DocMsg = Cut | Copy | Grid | Find
+
+let private docCommands : Command<Doc, DocMsg> list =
+    [ Commands.make "cut" "Edit" "Cut" [ "Ctrl+X" ] (fun _ -> Cut) |> Commands.whenEnabled (fun d -> d.Selected)
+      Commands.make "copy" "Edit" "Copy" [ "Ctrl+C" ] (fun _ -> Copy) |> Commands.whenEnabled (fun d -> d.Selected)
+      Commands.make "toggle-grid" "View" "Show the grid" [ "g" ] (fun _ -> Grid) |> Commands.whenActive (fun d -> d.Grid)
+      Commands.make "find" "Help" "Find a command" [ "Ctrl+K"; "F1" ] (fun _ -> Find) ]
+
+let commandTests () =
+    reset ()
+    let none, some = { Selected = false; Grid = false }, { Selected = true; Grid = true }
+    check "a key resolves to the message of its command" (Commands.resolve docCommands some "Ctrl+X" = Some Cut && Commands.resolve docCommands some "F1" = Some Find)
+    check "a command that cannot be done now does not resolve" (Commands.resolve docCommands none "Ctrl+X" = None)
+    check "a key that is no command's resolves to nothing" (Commands.resolve docCommands some "Ctrl+Q" = None)
+    check "the key that is shown is the first of its ways, a letter in capitals" (Commands.shortcut docCommands.[2] = "G" && Commands.shortcut docCommands.[3] = "Ctrl+K")
+    check "a switch says whether it is on" (docCommands.[2].Active some && not (docCommands.[2].Active none))
+    let ids (cs: Command<Doc, DocMsg> list) = cs |> List.map (fun c -> c.Id)
+    check "search: every word has to be in the group, the title or the id" (ids (Commands.search docCommands some "edit cut") = [ "cut" ] && ids (Commands.search docCommands some "grid") = [ "toggle-grid" ])
+    check "search: what can be done comes before what cannot" (ids (Commands.search docCommands none "edit") = [ "cut"; "copy" ] && ids (Commands.search docCommands { none with Selected = false } "e") |> List.head <> "cut")
+    check "search: no query lists them all" ((Commands.search docCommands some "").Length = 4)
+    check "help: the groups in order, with the commands that have a key" ((Commands.help [ "View"; "Edit" ] docCommands |> List.map (fun (g, cs) -> g, ids cs)) = [ "View", [ "toggle-grid" ]; "Edit", [ "cut"; "copy" ] ])
+
+let paletteTests () =
+    reset ()
+    let none, some = { Selected = false; Grid = false }, { Selected = true; Grid = false }
+    let press (k: string) (m: Doc) (p: PaletteState) = Palette.key false docCommands m k p
+    let stay (o: PaletteOutcome<DocMsg>) = (match o with Stay p -> p | _ -> failwith "expected Stay")
+    let typed = Palette.start |> Palette.text "co" 
+    check "typing goes into the query and lights the first hit" (typed.Query.Text = "co" && typed.Index = 0)
+    let found, lit = Palette.hits docCommands some typed
+    check "the hits are the commands that match (\"co\" is in copy and in command), the lit one inside the list" ((found |> List.map (fun c -> c.Id)) = [ "copy"; "find" ] && lit = 0)
+    let down = stay (press "Down" some Palette.start)
+    check "Down moves the light, Up moves it back, and not above the first" (down.Index = 1 && (stay (press "Up" some down)).Index = 0 && (stay (press "Up" some Palette.start)).Index = 0)
+    check "the light stays inside the list however far Down went" (snd (Palette.hits docCommands some { Palette.start with Index = 50 }) = 3)
+    check "Enter does the lit command" (press "Enter" some Palette.start = Do Cut)
+    check "Enter on a command that cannot be done now only closes" (press "Enter" none (Palette.start |> Palette.text "cut") = Close)
+    check "Escape closes" (press "Escape" some typed = Close)
+    check "the keys of a line of text are the query's: a character, Backspace, the caret" ((stay (press "x" some typed)).Query.Text = "cox" && (stay (press "Backspace" some typed)).Query.Text = "c" && (stay (press "Left" some typed)).Query.Caret = 1)
+    check "a key that is not the line's changes nothing" (press "F5" some typed = Stay typed)
+    // the scene: the row that is pressed runs its command and closes
+    let ui = mkUi ()
+    let closed, ran = ref 0, ResizeArray<DocMsg>()
+    let win = Vec2.create 800.0f 600.0f
+    let scene = Palette.view ui docCommands some Palette.start win "Type a command" (fun () -> closed.Value <- closed.Value + 1) (fun m -> ran.Add m)
+    let d = Hit.Dispatcher()
+    let p = Vec2.create (110.0f + 8.0f + 20.0f) (84.0f + 58.0f + 12.0f)           // x of the panel: (800 - 580) / 2, y: 14 % of the window
+    d.Handle(scene, PointerMove p) |> ignore
+    d.Handle(scene, PointerDown(p, 0)) |> ignore
+    d.Handle(scene, PointerUp(p, 0)) |> ignore
+    check "a press on the first row runs its command and closes the palette" (ran.Count = 1 && ran.[0] = Cut && closed.Value = 1)
+    let outside = Vec2.create 10.0f 10.0f
+    d.Handle(scene, PointerMove outside) |> ignore
+    d.Handle(scene, PointerDown(outside, 0)) |> ignore
+    check "a press on the backdrop closes it, and runs nothing" (closed.Value = 2 && ran.Count = 1)
+    check "the palette is named for a screen reader" ((nodes scene |> Array.exists (fun s -> s.Id = "palette" && s.Name.StartsWith "Command palette")))
+
 let scrollTests () =
     reset ()
     let clicks = ref 0
@@ -1007,6 +1064,8 @@ let suites : Test list =
           section "Tree" treeTests
           section "The grid" gridTests
           section "A field with a caret and a selection" editFieldTests
+          section "Commands" commandTests
+          section "The command palette" paletteTests
           section "Typed text" textTests
           section "The host" hostTests
           section "Charts" chartTests
