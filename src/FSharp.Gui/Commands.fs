@@ -77,6 +77,10 @@ module Palette =
 
     let start : PaletteState = { Query = TextBuf.empty; Index = 0 }
 
+    /// The id of the palette in the scene.  An application that opens it asks for this focus (and gives the focus back when it closes it): the toolkit hands a key to the widget that has the
+    /// focus before the application sees it (Space and Enter on a tree row, the arrows on a tree), and the palette's keys are the palette's.
+    let id : string = "palette"
+
     /// How many hits are listed at once.
     let rows : int = 9
 
@@ -140,7 +144,7 @@ module Palette =
                         rectangle { bounds before 0.0f 1.5f 20.0f; fill th.Text } ]
         Group [ Reactive((fun e -> match e with PointerDown _ -> onClose (); true | _ -> false), rectangle { bounds 0.0f 0.0f win.X win.Y; fill (rgba 0 0 0 130) })
                 shift x y
-                    (Semantic(Semantics.create "palette" Role.StaticText ("Command palette, " + string found.Length + " commands"),
+                    (Semantic(Semantics.create id Role.StaticText ("Command palette, " + string found.Length + " commands"),
                               Group [ rectangle { bounds 0.0f 0.0f w h; radius 12.0f; fill th.Surface; stroke th.Border 1.0f; shadow 0 14 40 (rgba 0 0 0 190) }
                                       shift 18.0f 17.0f query
                                       rectangle { bounds 0.0f 52.0f w 1.0f; fill th.Border }
