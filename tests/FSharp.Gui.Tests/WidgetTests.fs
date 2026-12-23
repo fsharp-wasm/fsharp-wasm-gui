@@ -219,6 +219,33 @@ let keyboardTests () =
     check "arrows on a check box are the application's (not a slider)" (keys.Count = 2 && keys.[1] = "Left")
 
 // ── 5. a widget inside a scroll region ─────────────────────────────────────
+let editFieldTests () =
+    reset ()
+    let ui = mkUi ()
+    let calls = ResizeArray<int * bool>()
+    let props (caret: int) (anchor: int) : TextField.EditProps = { Value = "hello world"; Placeholder = "Name"; Width = 200.0f; Height = 0.0f; Caret = caret; Anchor = anchor; Active = true }
+    let field (caret: int) (anchor: int) = TextField.viewEditing ui "f" "Name" ignore (fun i extend -> calls.Add((i, extend))) (props caret anchor)
+    let sn = find "f" (field 5 0)
+    check "edit field: role TextBox, the name, and the text as its value" (sn.Role = Role.TextBox && sn.Name = "Name" && sn.Value = "hello world")
+    let d = Hit.Dispatcher()
+    let scene = field 0 0
+    let at (x: float32) = Vec2.create x 14.0f
+    d.Handle(scene, PointerMove (at 12.0f)) |> ignore
+    d.Handle(scene, PointerDown(at 12.0f, 0)) |> ignore
+    check "edit field: a press at the start of the text puts the caret before the first character" (calls.Count = 1 && calls.[0] = (0, false))
+    check "edit field: and gives the field the focus" (state.Focus = Some "f")
+    d.Handle(scene, PointerUp(at 12.0f, 0)) |> ignore
+    calls.Clear()
+    d.Handle(scene, PointerMove (at 190.0f)) |> ignore
+    d.Handle(scene, PointerDown(at 190.0f, 0)) |> ignore
+    check "edit field: a press past the end of the text puts the caret after the last character" (calls.Count = 1 && calls.[0] = (11, false))
+    d.Handle(scene, PointerMove (at 40.0f)) |> ignore
+    check "edit field: a drag extends the selection to the character nearest the pointer" (calls.Count = 2 && snd calls.[1] && fst calls.[1] > 0 && fst calls.[1] < 11)
+    d.Handle(scene, PointerUp(at 40.0f, 0)) |> ignore
+    let n = calls.Count
+    d.Handle(scene, PointerMove (at 60.0f)) |> ignore
+    check "edit field: a move after the release is no drag" (calls.Count = n)
+
 let scrollTests () =
     reset ()
     let clicks = ref 0
@@ -979,6 +1006,7 @@ let suites : Test list =
           section "Boxes" boxTests
           section "Tree" treeTests
           section "The grid" gridTests
+          section "A field with a caret and a selection" editFieldTests
           section "Typed text" textTests
           section "The host" hostTests
           section "Charts" chartTests

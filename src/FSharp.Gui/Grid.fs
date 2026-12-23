@@ -149,7 +149,10 @@ module Grid =
 
     /// The grid, as a region named `name` whose value is the selected cell.  Place it where it is to be; `p.Frame.Width` and `Height` are its size.
     /// `sort` is the column the rows are sorted by (its place, and whether they go up), marked in its header; a press on the header of a column that is no total is told to `onSort`.
-    let viewSorted (ui: Ui<'m>) (id: string) (name: string) (sort: (int * bool) option) (onSort: int -> unit) (p: Props<'m>) : Scene =
+    ///
+    /// `editor` is the cell that is being written, when one is: it is made at the size of the selected cell and drawn over it, scrolled and clipped with the body of the table, and takes the
+    /// pointer where it is (a text field with a caret, `TextField.viewEditing`).  The cell's own text is not drawn under it.
+    let viewEdited (ui: Ui<'m>) (id: string) (name: string) (sort: (int * bool) option) (onSort: int -> unit) (editor: (float32 -> float32 -> Scene) option) (p: Props<'m>) : Scene =
         let th = ui.Theme
         let f = p.Frame
         let m = f.Metrics
@@ -187,12 +190,15 @@ module Grid =
                     yield rectangle { bounds 0.0f (y + m.RowHeight - 1.0f) bw 1.0f; fill th.Border }
                     for j in 0 .. nc - 1 do
                         let cell = p.Cell (r0 + i) (c0 + j)
-                        if cell.Text.Length > 0 then
+                        if cell.Text.Length > 0 && not (editor.IsSome && r0 + i = selRow && c0 + j = selCol) then
                             yield shift (colX j + 8.0f) (y + ty) (Clip(Rect.create 0.0f 0.0f (m.ColWidth - 16.0f) lineH, Text(cell.Text, (if cell.Left then left else right) (if cell.Muted then th.TextMuted else th.Text))))
                 for j in 0 .. nc - 1 do
                     yield rectangle { bounds (colX j + m.ColWidth - 1.0f) 0.0f 1.0f bh; fill th.Border }
                 if selRow >= r0 && selRow <= r1 && selCol >= c0 && selCol <= c1 then
                     yield rectangle { bounds (colX (selCol - c0) + 1.0f) (rowY (selRow - r0) + 1.0f) (m.ColWidth - 2.0f) (m.RowHeight - 2.0f); fill tint; stroke th.Focus 2.0f }
+                    match editor with
+                    | Some make -> yield shift (colX (selCol - c0)) (rowY (selRow - r0)) (make m.ColWidth m.RowHeight)
+                    | None -> ()
             ]
 
         let rowHeader =
@@ -292,6 +298,9 @@ module Grid =
         // the area the region answers for is below what is drawn, as in a scroll view
         let reactive = Reactive(handle, drawn)
         Ui.semantic ui id Role.Grid name (fun sem -> { sem with Value = describe; Description = hint }) act reactive
+
+    /// The grid with a sort and no cell being written.
+    let viewSorted (ui: Ui<'m>) (id: string) (name: string) (sort: (int * bool) option) (onSort: int -> unit) (p: Props<'m>) : Scene = viewEdited ui id name sort onSort None p
 
     /// The grid without a sort.
     let view (ui: Ui<'m>) (id: string) (name: string) (p: Props<'m>) : Scene = viewSorted ui id name None ignore p
