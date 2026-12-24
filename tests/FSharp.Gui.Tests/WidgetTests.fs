@@ -863,6 +863,14 @@ let gridTests () =
     let scene = Grid.view ui "grid" "Ledger" (props (sel 4 2))
     check "grid: exactly the cells of the window are asked for (10 rows of 4 columns), and the selected one for its description, whatever the size of the table" (asked.Value = 10 * 4 + 1)
     check "grid: the rows of the window are asked for once, and the selected one for the description" (rowsAsked.Value = 10 + 1)
+    // a text wider than its cell wraps: what is clipped to the cell is its first line alone
+    let rec overOneLine (s: Scene) : bool =
+        match s with
+        | Clip(r, Text(_, st)) -> r.H > st.SizePx * st.LineHeight + 0.01f
+        | Group cs -> List.exists overOneLine cs
+        | Transform(_, c) | Clip(_, c) | Reactive(_, c) | Semantic(_, c) -> overOneLine c
+        | _ -> false
+    check "grid: a cell and a header show one line, never the top of a second" (not (overOneLine scene))
     let g = find "grid" scene
     check "grid: a region of its own, named, with the selected cell as its value" (g.Role = Role.Grid && g.Name = "Ledger" && g.Value = "Row 4, Col 2: 402")
     check "grid: the keys are in its description" (g.Description.Contains "Arrow keys")

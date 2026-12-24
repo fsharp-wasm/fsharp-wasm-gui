@@ -183,7 +183,8 @@ module Grid =
         let bw = bodyWidth f
         let bh = bodyHeight f
         let fs = th.FontSize
-        let lineH = fs * 1.4f
+        // a cell is one line: what does not fit wraps, and the clip cuts exactly there
+        let lineH = fs * (Ui.textStyle ui fs th.Text).LineHeight
         let ty = (m.RowHeight - fs * 1.2f) * 0.5f
         // the lines and columns that are in the window, and where they start
         let r0 = int (s.OffsetY / m.RowHeight)
