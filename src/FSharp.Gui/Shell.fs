@@ -338,12 +338,17 @@ module Shell =
             Ui.focusOn ui (id + "/menu")
         let inDrawer = { f with Collapsed = false; OnSelect = (fun target -> f.OnSelect target; close ()) }
         let chips = f.Left @ f.Right
-        let status = chips |> List.mapi (fun k c -> shift 16.0f (height - 16.0f - 24.0f - float32 (chips.Length - 1 - k) * 32.0f) (fst (pill ui c)))
+        // the chips have their own place below the navigation, which scrolls in what is left
+        let foot = if chips.IsEmpty then 0.0f else float32 chips.Length * 32.0f + 24.0f
+        let status = chips |> List.mapi (fun k c -> shift 16.0f (height - foot + 12.0f + float32 k * 32.0f) (fst (pill ui c)))
         let scrim = Ui.interactive ui (id + "/scrim") close (rectangle { bounds 0.0f 0.0f window.X height; fill (Color.rgba 0uy 0uy 0uy 150uy) })
         shift 0.0f headerHeight
             (Semantic(Semantics.create (id + "/drawer") Role.Region "Navigation",
                       Group [ scrim
-                              navigation ui id inDrawer w height
+                              navigation ui id inDrawer w (max 0.0f (height - foot))
+                              shift 0.0f (height - foot)
+                                  (Group [ rectangle { bounds 0.0f 0.0f w foot; fill th.Surface }
+                                           rectangle { bounds 0.0f 0.0f w 1.0f; fill th.Border } ])
                               Group status ]))
 
     /// The whole window: the page is clipped to its place and is a tab panel named after the item that is selected.  The page is laid out from its own origin: its width and height are the ones of `content`.

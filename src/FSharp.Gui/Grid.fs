@@ -207,6 +207,8 @@ module Grid =
         let right (color: Color) : TextStyle = { Ui.textStyle ui fs color with Wrap = true; Align = TextAlign.Right }
         let left (color: Color) : TextStyle = { Ui.textStyle ui fs color with Wrap = true }
 
+        // what the first line in the window says of each column, for its header
+        let textColumn : bool array = Array.zeroCreate nc
         let body =
             Group [
                 for j in 0 .. nc - 1 do
@@ -217,6 +219,7 @@ module Grid =
                     yield rectangle { bounds 0.0f (y + m.RowHeight - 1.0f) bw 1.0f; fill th.Border }
                     for j in 0 .. nc - 1 do
                         let cell = p.Cell (r0 + i) (c0 + j)
+                        if i = 0 then textColumn.[j] <- cell.Left
                         if cell.Text.Length > 0 && not (editor.IsSome && r0 + i = selRow && c0 + j = selCol) then
                             // a marked cell starts with a dot of its colour; the text keeps its ink, so the colour is never the only sign
                             let dot = mark (r0 + i) (c0 + j)
@@ -264,9 +267,14 @@ module Grid =
                     if inCols (c0 + j) then yield rectangle { bounds x 0.0f m.ColWidth m.HeaderHeight; fill tint }
                     if line.Group then yield caret line.Open th.Text (x + 8.0f) (m.HeaderHeight * 0.5f)
                     let sortedUp = (match sort with Some(sc, up) when sc = c0 + j -> ValueSome up | _ -> ValueNone)
-                    if sortedUp.IsSome then yield chevron sortedUp.Value th.Text (x + 8.0f) (m.HeaderHeight * 0.5f)
+                    // a header stands where its column's cells stand: over text at the left, over figures at the right
+                    let atLeft = not line.Group && textColumn.[j]
+                    if sortedUp.IsSome then yield chevron sortedUp.Value th.Text (x + (if atLeft then m.ColWidth - 16.0f else 8.0f)) (m.HeaderHeight * 0.5f)
                     let hy = (m.HeaderHeight - fs * 1.2f) * 0.5f
-                    yield shift (x + 24.0f) hy (Clip(Rect.create 0.0f 0.0f (m.ColWidth - 32.0f) lineH, Text(line.Label, right th.Text)))
+                    // the room of a mark is kept only where there is one
+                    let marked = sortedUp.IsSome || line.Group
+                    let room = m.ColWidth - (if marked then 32.0f else 16.0f)
+                    yield shift (x + (if marked && not atLeft then 24.0f else 8.0f)) hy (Clip(Rect.create 0.0f 0.0f room lineH, Text(line.Label, (if atLeft then left else right) th.Text)))
                     yield rectangle { bounds (x + m.ColWidth - 1.0f) 0.0f 1.0f m.HeaderHeight; fill th.Border }
                 yield rectangle { bounds 0.0f (m.HeaderHeight - 1.0f) bw 1.0f; fill th.Border }
             ]

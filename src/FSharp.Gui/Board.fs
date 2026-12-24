@@ -42,7 +42,7 @@ module Board =
     /// The columns share the width of the board, between a least and a most; narrower boards scroll.
     let columnWidth (win: Vec2) (columns: Column list) : float32 =
         let n = float32 (max 1 columns.Length)
-        Scalar.clamp 244.0f 340.0f ((win.X - (n - 1.0f) * gap) / n)
+        Scalar.clamp 220.0f 340.0f ((win.X - (n - 1.0f) * gap) / n)
 
     let private contentSize (win: Vec2) (columns: Column list) : Vec2 =
         let w = columnWidth win columns
