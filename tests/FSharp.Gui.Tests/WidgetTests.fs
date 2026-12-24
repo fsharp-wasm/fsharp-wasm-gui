@@ -284,13 +284,18 @@ let paletteTests () =
     check "Enter does the lit command" (press "Enter" some Palette.start = PaletteOutcome.Do Cut)
     check "Enter on a command that cannot be done now only closes" (press "Enter" none (Palette.start |> Palette.text "cut") = PaletteOutcome.Close)
     check "Escape closes" (press "Escape" some typed = PaletteOutcome.Close)
+    check "step is what a key does short of running a command: Escape leaves, Up and Down move, a key of the line edits the query, another key changes nothing"
+        (Palette.step false "Escape" typed = None
+         && (Palette.step false "Down" typed |> Option.map (fun p -> p.Index)) = Some 1
+         && (Palette.step false "x" typed |> Option.map (fun p -> p.Query.Text)) = Some "cox"
+         && Palette.step false "F5" typed = Some typed)
     check "the keys of a line of text are the query's: a character, Backspace, the caret" ((stay (press "x" some typed)).Query.Text = "cox" && (stay (press "Backspace" some typed)).Query.Text = "c" && (stay (press "Left" some typed)).Query.Caret = 1)
     check "a key that is not the line's changes nothing" (press "F5" some typed = PaletteOutcome.Stay typed)
     // the scene: the row that is pressed runs its command and closes
     let ui = mkUi ()
     let closed, ran = ref 0, ResizeArray<DocMsg>()
     let win = Vec2.create 800.0f 600.0f
-    let scene = Palette.view ui docCommands some Palette.start win "Type a command" (fun () -> closed.Value <- closed.Value + 1) (fun m -> ran.Add m)
+    let scene = Palette.view ui docCommands some Palette.start win (Palette.look "Type a command") (fun () -> closed.Value <- closed.Value + 1) (fun m -> ran.Add m)
     let d = Hit.Dispatcher()
     let p = Vec2.create (110.0f + 8.0f + 20.0f) (84.0f + 58.0f + 12.0f)           // x of the panel: (800 - 580) / 2, y: 14 % of the window
     d.Handle(scene, PointerMove p) |> ignore
