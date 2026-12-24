@@ -26,6 +26,7 @@
     <Compile Include="Shell.fs" />
     <Compile Include="Tiles.fs" />
     <Compile Include="Board.fs" />
+    <Compile Include="Week.fs" />
     <Compile Include="Timeline.fs" />
     <Compile Include="Form.fs" />
     <Compile Include="SplitPane.fs" />

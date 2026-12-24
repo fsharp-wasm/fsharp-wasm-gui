@@ -149,4 +149,56 @@ let private frameParts =
             Expect.equal (Avatar.initials "mutinta grace banda", Avatar.initials "Chola", Avatar.initials "") ("MB", "C", "?") "initials"
     ]
 
-let suites : Test list = [ board; timeline; form; frameParts ]
+let private periods : Week.Period list =
+    [ { Title = "1"; Caption = "07:30"; Break = false }
+      { Title = "Break"; Caption = ""; Break = true }
+      { Title = "2"; Caption = "09:00"; Break = false } ]
+
+let private lesson (id: string) (day: int) (period: int) : Week.Block =
+    { Id = id; Day = day; Period = period; Title = id; Caption = "room"; Colour = Color.Transparent; Tone = Shell.Neutral }
+
+let private lessons = [ lesson "maths" 0 0; lesson "english" 1 2; lesson "art" 1 2 ]
+
+let private week =
+    testList "Week" [
+        testCase "a point is on a block, an empty cell or nothing, and a pause holds nothing" <| fun () ->
+            let at day row = centre (Week.cellRect window 5 periods Week.start day row)
+            Expect.equal (Week.hit window 5 periods lessons Week.start (at 0 0)) (Week.OnBlock "maths") "a block"
+            Expect.equal (Week.hit window 5 periods lessons Week.start (at 2 0)) (Week.OnCell(2, 0)) "a free cell"
+            Expect.equal (Week.hit window 5 periods lessons Week.start (at 2 1)) Week.Outside "the pause"
+            Expect.equal (Week.hit window 5 periods lessons Week.start (Vec2.create 10.0f 100.0f)) Week.Outside "the labels"
+        testCase "two blocks of one cell stand side by side" <| fun () ->
+            let rect id = Week.blockRect window 5 periods lessons Week.start (lessons |> List.find (fun b -> b.Id = id))
+            Expect.isTrue ((rect "english").X + (rect "english").W <= (rect "art").X) "apart"
+        testCase "the arrows step over the pause, Shift takes the block along, Tab goes through a cell" <| fun () ->
+            let key shift name s = Week.key window 5 periods lessons shift name s
+            let moved k = match k with Week.Moved s -> s | _ -> Week.start
+            let first = moved (key false "Down" Week.start)
+            Expect.equal (first.Cursor, first.Selected) (Some(0, 0), Some "maths") "the first cell"
+            Expect.equal (moved (key false "Down" first)).Cursor (Some(0, 2)) "over the pause"
+            Expect.equal (key true "Right" first) (Week.Move("maths", 1, 0)) "moved"
+            Expect.equal (key false "Enter" first) (Week.Open "maths") "opened"
+            Expect.equal (key false "Enter" (moved (key false "Right" first))) (Week.Add(1, 0)) "added into the free cell"
+            let shared = moved (key false "Down" (moved (key false "Right" first)))
+            Expect.equal shared.Selected (Some "english") "the first of the cell"
+            Expect.equal (moved (key false "Tab" shared)).Selected (Some "art") "then the other"
+        testCase "a block dragged to another cell is moved there, and not where nothing can be changed" <| fun () ->
+            let ui = mkUi ()
+            let moves = ResizeArray<string * int * int>()
+            let opened = ResizeArray<string>()
+            let play (add: (int -> int -> unit) option) (path: (int * int) list) =
+                let state = ref Week.start
+                let scene () =
+                    Week.view ui "week" "Timetable"
+                        { Days = [ "Mo"; "Tu"; "We"; "Th"; "Fr" ]; Today = 0; Periods = periods; Blocks = lessons; State = state.Value; Size = window
+                          OnState = (fun s -> state.Value <- s); OnMove = (fun b d r -> moves.Add((b, d, r))); OnOpen = opened.Add; OnAdd = add }
+                let at (d, r) = centre (Week.cellRect window 5 periods Week.start d r)
+                drag scene (at (0, 0)) (List.map at path)
+            play (Some(fun _ _ -> ())) [ (2, 2); (3, 2) ]
+            Expect.equal (List.ofSeq moves) [ "maths", 3, 2 ] "moved"
+            moves.Clear()
+            play None [ (3, 2) ]
+            Expect.equal (moves.Count, opened.Count) (0, 0) "read only"
+    ]
+
+let suites : Test list = [ board; week; timeline; form; frameParts ]
