@@ -162,7 +162,7 @@ module Palette =
                 let before = Ui.textWidth ui 15.0f (p.Query.Text.Substring(0, p.Query.Caret))
                 // the caret is a thin bar the size of the glyph ▏ at this size of letters (the palette drew that glyph at the end of the query before it had a caret that moves)
                 Group [ Text(p.Query.Text, Ui.textStyle ui 15.0f th.Text)
-                        rectangle { bounds (before - 0.29f) 0.72f 1.5f 17.53f; fill th.Text } ]
+                        rectangle { bounds (before - 0.32f) 0.72f 1.54f 17.58f; fill th.Text } ]
         Group [ Reactive((fun e -> match e with PointerDown _ -> onClose (); true | _ -> false), rectangle { bounds 0.0f 0.0f win.X win.Y; fill (rgba 0 0 0 130) })
                 shift x y
                     (Semantic(Semantics.create id Role.StaticText ("Command palette, " + string found.Length + " commands"),
