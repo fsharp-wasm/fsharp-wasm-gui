@@ -10,6 +10,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../FSharp.Gui.Tests/WidgetTests.fs" />
+    <Compile Include="../FSharp.Gui.Tests/PlanningTests.fs" />
     <Compile Include="WasmTests.fs" />
   </ItemGroup>
   <ItemGroup>

@@ -81,6 +81,19 @@ module Ui =
     let textWidth (ui: Ui<'m>) (size: float32) (s: string) : float32 =
         if s.Length = 0 then 0.0f else (ui.Text.Layout(s, textStyle ui size Color.Black, 0.0f)).Width
 
+    /// The text as it fits `width`: whole, or cut at a character with an ellipsis.
+    let ellipsis (ui: Ui<'m>) (size: float32) (width: float32) (s: string) : string =
+        if textWidth ui size s <= width then s
+        else
+            // the longest start that fits, found by halving: a long note is measured a few times, not once a character
+            let mutable lo = 0
+            let mutable hi = s.Length - 1
+            while lo < hi do
+                let mid = (lo + hi + 1) / 2
+                if textWidth ui size (s.Substring(0, mid) + "…") <= width then lo <- mid else hi <- mid - 1
+            let cut = if lo > 0 && Char.IsHighSurrogate s.[lo - 1] then lo - 1 else lo
+            s.Substring(0, cut).TrimEnd() + "…"
+
     /// Move content so its natural top-left is the origin.
     let normalize (ui: Ui<'m>) (s: Scene) : Scene * Vec2 =
         let b = measure ui s

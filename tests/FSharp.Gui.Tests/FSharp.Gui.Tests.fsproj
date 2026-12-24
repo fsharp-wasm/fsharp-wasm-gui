@@ -9,6 +9,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="WidgetTests.fs" />
+    <Compile Include="PlanningTests.fs" />
     <Compile Include="Program.fs" />
   </ItemGroup>
   <ItemGroup>
