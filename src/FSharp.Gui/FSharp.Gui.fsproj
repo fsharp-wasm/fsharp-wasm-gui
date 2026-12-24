@@ -25,6 +25,8 @@
     <Compile Include="Commands.fs" />
     <Compile Include="Shell.fs" />
     <Compile Include="SplitPane.fs" />
+    <Compile Include="Viewport.fs" />
+    <Compile Include="TextMetrics.fs" />
     <Compile Include="TextFlow.fs" />
     <Compile Include="CodeEditor.fs" />
   </ItemGroup>

@@ -13,8 +13,7 @@ type TextRow = { Line: int; From: int; To: int }
 /// Where the units of the lines of a text are when it is set in one face and wrapped at a width: what an editor draws, hits and walks by rows.  Measured lines are kept, so a keystroke measures one
 /// line; the object lives as long as the editor, the rows are those of the last `Arrange`.
 type TextFlow(text: ITextEngine) =
-    /// The x of every unit of a line and of its end.
-    let measured = Dictionary<string, float32[]>()
+    let metrics = TextMetrics text
     /// The unit that every row of a line starts at.
     let broken = Dictionary<string, int[]>()
     let mutable font = FontId 0UL
@@ -28,22 +27,7 @@ type TextFlow(text: ITextEngine) =
     let mutable pressedOn = Pos.zero
     let mutable presses = 0
 
-    let offsets (s: string) : float32[] =
-        match measured.TryGetValue s with
-        | true, x -> x
-        | _ ->
-            let style = { TextStyle.defaultStyle font with SizePx = size; Wrap = false }
-            let l = text.Layout(s, style, 0.0f)
-            let x : float32[] = Array.zeroCreate (s.Length + 1)
-            // a shaper may join units into one glyph: the width is then shared among them
-            if l.Glyphs.Length = s.Length && s.Length > 0 then
-                for i in 0 .. s.Length - 1 do x.[i] <- l.Glyphs.[i].X
-                let g = l.Glyphs.[s.Length - 1]
-                x.[s.Length] <- g.X + g.AdvanceX
-            else
-                for i in 1 .. s.Length do x.[i] <- l.Width * float32 i / float32 s.Length
-            measured.[s] <- x
-            x
+    let offsets (s: string) : float32[] = metrics.Offsets(s, font, size)
 
     /// The rows of a line: after the last space that fits, else inside the word, never inside a surrogate pair.
     let breaks (s: string) : int[] =
@@ -71,8 +55,8 @@ type TextFlow(text: ITextEngine) =
 
     let arrange () =
         // every edit makes new strings: what no line holds any more goes when it outweighs what does
-        if measured.Count > 4 * lines.Length + 512 then
-            measured.Clear()
+        if metrics.Count > 4 * lines.Length + 512 then
+            metrics.Clear()
             broken.Clear()
         let out = ResizeArray<TextRow>(lines.Length)
         first <- Array.zeroCreate lines.Length
@@ -95,7 +79,6 @@ type TextFlow(text: ITextEngine) =
         let restyled = face <> font || px <> size
         let rewrapped = restyled || w <> width
         if rewrapped || not (obj.ReferenceEquals(text', lines)) then
-            if restyled then measured.Clear()
             if rewrapped then broken.Clear()
             font <- face
             size <- px

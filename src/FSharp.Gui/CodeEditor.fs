@@ -44,8 +44,6 @@ module CodeEditor =
 
     [<Literal>]
     let private Pad = 8.0f
-    [<Literal>]
-    let private BarWidth = 12.0f
 
     /// The word at a position: the letters, digits and underscores around it, or the one other unit that is there.
     let wordAt (lines: string[]) (p: Pos) : Pos * Pos =
@@ -74,12 +72,11 @@ module CodeEditor =
         let lines = p.Buffer.Lines
         let gutter = gutterWidth ui p
         let left = gutter + Pad
-        flow.Arrange(lines, p.Font, p.Size, max 40.0f (p.Width - left - BarWidth))
+        flow.Arrange(lines, p.Font, p.Size, max 40.0f (p.Width - left - Viewport.BarWidth))
         let rows = flow.Rows
         let rh = flow.RowHeight
         let total = float32 rows.Length * rh + Pad * 2.0f
-        let maxScroll = max 0.0f (total - p.Height)
-        let scroll = Scalar.clamp 0.0f maxScroll p.Scroll
+        let scroll = Viewport.clamp p.Height total p.Scroll
         let top = max 0 (int ((scroll - Pad) / rh))
         let bottom = min (rows.Length - 1) (int ((scroll - Pad + p.Height) / rh))
         let selFrom, selTo = Buffer.range p.Buffer
@@ -150,81 +147,41 @@ module CodeEditor =
                 Animated({ Transition.loop (Transition.linear 1000) with Easing = Steps(2, JumpStart) },
                          (if int (ui.Time / 500.0f) % 2 = 0 then rectangle { bounds x (yOf r + 2.0f) 2.0f (rh - 4.0f); fill th.Focus } else Empty))
             else Empty
-        let thumbH = if maxScroll > 0.0f then max 24.0f (p.Height * p.Height / total) else 0.0f
-        let bar =
-            if maxScroll > 0.0f then
-                rectangle { bounds (p.Width - 8.0f) ((p.Height - thumbH) * (scroll / maxScroll)) 6.0f thumbH; radius 3.0f; fill (Color.withAlpha 0.55f th.TextMuted) }
-            else Empty
-        // the handler of the press keeps the pointer until the release: what it scrolls while it drags is its own
-        let at = ref scroll
-        let selecting = ref false
-        let grabbed : float32 voption ref = ref ValueNone
-        let scrollTo (v: float32) =
-            at.Value <- Scalar.clamp 0.0f maxScroll v
-            p.OnScroll at.Value
-        let posOf (pt: Vec2) =
-            let r = int (Scalar.floor ((pt.Y - Pad + at.Value) / rh))
-            flow.PosAt(r, pt.X - left)
-        let press (pt: Vec2) =
-            ui.Send(ui.Lift(UiMsg.Press id))
-            ui.Send(ui.Lift(UiMsg.Focus id))
-            if pt.X >= p.Width - BarWidth && maxScroll > 0.0f then
-                let y = (p.Height - thumbH) * (at.Value / maxScroll)
-                grabbed.Value <- ValueSome(if pt.Y >= y && pt.Y <= y + thumbH then pt.Y - y else thumbH * 0.5f)
-                if pt.Y < y || pt.Y > y + thumbH then scrollTo ((pt.Y - thumbH * 0.5f) / (p.Height - thumbH) * maxScroll)
+        let body =
+            Group [ Cursor(CursorKind.Text,
+                           Group [ rectangle { bounds 0.0f 0.0f p.Width p.Height; fill th.Background }
+                                   Clip(Rect.create gutter 0.0f (p.Width - gutter) p.Height, Group [ Group(List.ofSeq back); Group(List.ofSeq front); caretBar ]) ])
+                    Cursor(CursorKind.Pointer,
+                           Clip(Rect.create 0.0f 0.0f gutter p.Height, Group [ rectangle { bounds 0.0f 0.0f gutter p.Height; fill th.Background }; Group(List.ofSeq margin) ])) ]
+        let posOf (pt: Vec2) (at: float32) = flow.PosAt(int (Scalar.floor ((pt.Y - Pad + at) / rh)), pt.X - left)
+        // a press on the dot of a mark opens it, one on a number takes its line; in the text it places, a second and a third take the word and the line
+        let press (pt: Vec2) (at: float32) : bool =
+            let pos = posOf pt at
+            if pt.X < gutter then
+                match p.Marks |> List.tryFind (fun m -> m.From.Line = pos.Line) with
+                | Some m when pt.X < 20.0f -> p.OnMark m.Id
+                | _ ->
+                    let a, z = lineAt lines pos.Line
+                    p.OnSelect a z
+                false
+            elif ui.State.Shift then
+                p.OnPlace pos true
+                true
             else
-                let pos = posOf pt
-                if pt.X < gutter then
-                    match p.Marks |> List.tryFind (fun m -> m.From.Line = pos.Line) with
-                    | Some m when pt.X < 20.0f -> p.OnMark m.Id
-                    | _ ->
-                        let a, z = lineAt lines pos.Line
-                        p.OnSelect a z
-                elif ui.State.Shift then
-                    selecting.Value <- true
-                    p.OnPlace pos true
-                else
-                    match flow.Press(ui.Time, pos) with
-                    | 2 ->
-                        let a, z = wordAt lines pos
-                        p.OnSelect a z
-                    | 3 ->
-                        let a, z = lineAt lines pos.Line
-                        p.OnSelect a z
-                    | _ ->
-                        selecting.Value <- true
-                        p.OnPlace pos false
-        let reactive =
-            Reactive(
-                (fun e ->
-                    match e with
-                    | PointerDown(pt, 0) -> press pt; true
-                    | PointerMove pt ->
-                        match grabbed.Value with
-                        | ValueSome grab -> scrollTo ((pt.Y - grab) / (p.Height - thumbH) * maxScroll); true
-                        | ValueNone when selecting.Value ->
-                            if pt.Y < 0.0f then scrollTo (at.Value - rh)
-                            elif pt.Y > p.Height then scrollTo (at.Value + rh)
-                            p.OnPlace (posOf pt) true
-                            true
-                        | ValueNone -> false
-                    | PointerUp _ when selecting.Value || grabbed.Value.IsSome ->
-                        selecting.Value <- false
-                        grabbed.Value <- ValueNone
-                        ui.Send(ui.Lift UiMsg.Release)
-                        true
-                    | Scroll d -> scrollTo (at.Value - d.Y * rh * 3.0f); true
-                    | _ -> false),
-                Group [ Cursor(CursorKind.Text,
-                               Group [ rectangle { bounds 0.0f 0.0f p.Width p.Height; fill th.Background }
-                                       Clip(Rect.create gutter 0.0f (p.Width - gutter) p.Height,
-                                            Group [ Group(List.ofSeq back); Group(List.ofSeq front); caretBar ]) ])
-                        Cursor(CursorKind.Pointer,
-                               Clip(Rect.create 0.0f 0.0f gutter p.Height,
-                                    Group [ rectangle { bounds 0.0f 0.0f gutter p.Height; fill th.Background }; Group(List.ofSeq margin) ]))
-                        Cursor(CursorKind.Default, bar)
-                        Ui.focusRing ui id p.Width p.Height 2.0f ])
+                match flow.Press(ui.Time, pos) with
+                | 1 ->
+                    p.OnPlace pos false
+                    true
+                | n ->
+                    let a, z = if n = 2 then wordAt lines pos else lineAt lines pos.Line
+                    p.OnSelect a z
+                    false
+        let scrolled =
+            Viewport.view ui id
+                { Width = p.Width; Height = p.Height; Total = total; Scroll = scroll; Step = rh; OnScroll = p.OnScroll
+                  OnPress = press; OnDrag = (fun pt at -> p.OnPlace (posOf pt at) true) }
+                (fun _ -> body)
         let line = lines.[(Lines.clamp lines caret).Line]
         Ui.semantic ui id Role.TextBox name
             (fun s -> { s with Value = line; Description = "line " + string (caret.Line + 1) + " of " + string lines.Length })
-            ignore reactive
+            ignore scrolled

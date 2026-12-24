@@ -10,6 +10,7 @@ open FSharp.Graphics.SceneDsl
 open FSharp.Graphics.Plot
 open FSharp.Gui
 open FSharp.Wasm.Edit
+open FSharp.Wasm.Markdown
 open Wasmecto
 
 // ── harness: a check that fails is named and the section goes on, so that one run shows every check that broke ──
@@ -1169,6 +1170,54 @@ let splitTests () =
     n.Act SemanticAction.Decrement
     check "split: the arrows walk it" (abs (ratio.Value - 0.48f) < 1e-4f)
 
+// ── markdown: the page that knows its source, and the colours of the source ─
+let markdownTests () =
+    reset ()
+    let source =
+        [| "# Title of the plan"; ""; "Hello **bold** world, and a line that is long enough to be wrapped more than once."; "";
+           "- [ ] first task"; "- a `code` item with a [link](http://x.y)"; ""; "```fs"; "let x = 1"; "```"; ""; "> quoted"; ""; "| a | b |"; "| - | - |"; "| c | d |" |]
+    let nodes' = Parser.parseLines source
+    let page = MarkdownPage(TextEngine.approximate)
+    page.Arrange(nodes', source, 160.0f, 10.0f)
+    let texts = page.Fragments |> Array.filter (fun f -> f.Line >= 0)
+    let wrong = texts |> Array.filter (fun f -> f.Col + f.Text.Length > source.[f.Line].Length || source.[f.Line].Substring(f.Col, f.Text.Length) <> f.Text)
+    check ("every piece of the page is its source text: " + (wrong |> Array.map (fun f -> f.Text) |> String.concat "|")) (wrong.Length = 0 && texts.Length > 10)
+    check "no piece is wider than the page" (texts |> Array.forall (fun f -> f.X + (page.Offsets f).[f.Text.Length] <= 160.0f + 6.0f))
+    let found =
+        texts |> Array.forall (fun f ->
+            match page.PosAt(f.X + 1.0f, f.Y + f.H * 0.5f) with
+            | Some p -> p.Line = f.Line && p.Col = f.Col
+            | None -> false)
+    check "a press at the start of a piece is its place in the source" found
+    let bold = texts |> Array.find (fun f -> f.Text = "bold")
+    check "a passage of the source is a place on the page" (page.Extent(bold, at 2 8, at 2 10) = ValueSome(bold.X, bold.X + (page.Offsets bold).[2]) && page.Extent(bold, at 4 0, at 5 0) = ValueNone)
+    check "a source line is found on the page, in order" (page.YOf 0 = 0.0f && page.YOf 4 > page.YOf 2 && page.YOf 8 > page.YOf 5)
+
+    let spans = MarkdownTint.spans Theme.dark nodes' source
+    let look (line: int) = [ for t in spans line -> t.From, t.To, t.Font ]
+    check "a heading is strong, its marker is not" (look 0 = [ 0, 2, ValueNone; 2, 19, ValueSome(Face.make true false true) ])
+    check "bold text is bold, its stars are markers" (look 2 = [ 6, 8, ValueNone; 8, 12, ValueSome(Face.make true false true); 12, 14, ValueNone ])
+
+    let placed = ResizeArray<Pos * bool>()
+    let ticked = ResizeArray<int>()
+    let ui = mkUi ()
+    let scene =
+        MarkdownView.view ui "md" "Preview"
+            { MarkdownView.make page nodes' source with
+                Width = 200.0f; Height = 400.0f; Size = 10.0f; OnPlace = (fun p e -> placed.Add((p, e))); OnTask = ticked.Add }
+    check "preview: a named region" ((find "md" scene).Role = Role.Region)
+    let box = page.Decorations |> Seq.pick (fun d -> match d with CheckMark(r, _, _) -> Some r | _ -> None)
+    let d = Hit.Dispatcher()
+    let shown = resolved scene
+    let tap (x: float32) (y: float32) =
+        d.Handle(shown, PointerDown(Vec2.create x y, 0)) |> ignore
+        d.Handle(shown, PointerUp(Vec2.create x y, 0)) |> ignore
+    tap (box.X + 14.0f + 5.0f) (box.Y + 14.0f + 5.0f)
+    check "preview: a press on a task box ticks its line" (List.ofSeq ticked = [ 4 ] && placed.Count = 0)
+    let b = page.Fragments |> Array.find (fun f -> f.Text = "bold")
+    tap (b.X + 14.0f + 1.0f) (b.Y + 14.0f + 5.0f)
+    check "preview: a press on text places the caret there" (List.ofSeq placed = [ at b.Line b.Col, false ])
+
 let suites : Test list =
     [ testList "Widgets"
         [ section "Theme contrast" contrastTests
@@ -1194,4 +1243,5 @@ let suites : Test list =
           section "Charts" chartTests
           section "Property widgets" propertiesTests
           section "The code editor" editorTests
-          section "The split pane" splitTests ] ]
+          section "The split pane" splitTests
+          section "Markdown" markdownTests ] ]
