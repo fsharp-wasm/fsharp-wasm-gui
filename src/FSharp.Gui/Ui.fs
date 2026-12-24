@@ -202,7 +202,9 @@ module Ui =
     ///
     /// `rootText` is the same for a host that has a text event (`TextInput`): what was typed reaches `onText` as the platform made it, and `onKey` only gets the keys that are not text
     /// (Backspace, Enter, the arrows, Space for the widgets that take it).  `root` does not hear text: an app that edits text takes `rootText`.
-    let rootText (ui: Ui<'m>) (onKey: string -> unit) (onText: string -> unit) (content: Scene) : Scene =
+    ///
+    /// `claims` names the keys the application takes itself now, before the toolkit (a code editor that has the focus takes Tab to indent).
+    let rootClaiming (claims: string -> bool) (ui: Ui<'m>) (onKey: string -> unit) (onText: string -> unit) (content: Scene) : Scene =
         Reactive(
             (fun e ->
                 match e with
@@ -210,12 +212,14 @@ module Ui =
                 | KeyUp ("ShiftLeft" | "ShiftRight" | "Shift") -> emit ui (UiMsg.Shift false); true
                 | KeyDown k ->
                     let k' = keyName k
-                    if not (handleKey ui content k') then onKey k'
+                    if claims k' || not (handleKey ui content k') then onKey k'
                     true
                 | TextInput t -> onText t; true
                 | PointerDown _ -> emit ui UiMsg.Blur; false
                 | _ -> false),
             content)
+
+    let rootText (ui: Ui<'m>) (onKey: string -> unit) (onText: string -> unit) (content: Scene) : Scene = rootClaiming (fun _ -> false) ui onKey onText content
 
     let root (ui: Ui<'m>) (onKey: string -> unit) (content: Scene) : Scene = rootText ui onKey ignore content
 

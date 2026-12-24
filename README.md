@@ -26,6 +26,8 @@ and a widget is a function from a model and a theme to a scene.
 | `Toolbar` | a row of icon buttons (tools that are on or off, separators; the keys of a toolbar) |
 | `Host`, `Program` | what an application that runs on a canvas holds: the model, the state of the pointer and the focus, the focus a model asks for, the size of the window, the theme for it |
 | `Tree` | a tree of nodes with a level, open and closed nodes, a selection and the keys of a tree (Right opens or steps in, Left closes or steps out); it draws only the rows of its window |
+| `CodeEditor` | a text of many lines that is edited: line numbers, wrap, selection, marked passages; it draws only the rows of its window |
+| `SplitPane` | two panes side by side and a divider that is dragged or walked with the arrows |
 | `Grid` | a table of any size: it draws what is in the window |
 | `Shell` | the frame of an application: a header with a title and chips, a navigation of areas with a badge each (the worst alarm of an area), an alarm banner, the page, a status bar; the navigation is a tab list a keyboard and a screen reader can use; under 640 pixels it is compact: a menu button and a drawer instead of the navigation, the status chips at the foot of the drawer, targets of 44 pixels |
 | `Box` | the boxes of a terminal UI (Amano.Tui `Block`): plain, rounded, double, heavy, dashed, corner brackets and notched lines, with a title and a footer that sit in the line and cut it |
