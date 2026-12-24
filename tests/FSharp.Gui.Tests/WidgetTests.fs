@@ -1234,6 +1234,24 @@ let markdownTests () =
     tap (b.X + 14.0f + 1.0f) (b.Y + 14.0f + 5.0f)
     check "preview: a press on text places the caret there" (List.ofSeq placed = [ at b.Line b.Col, false ])
 
+/// A page that is set again after a change keeps the blocks that read as before; it must be the page a new one would set.
+let markdownResetTests () =
+    let doc = [| "# Plan"; ""; "one two three four five six seven"; ""; "- [ ] a"; "- b"; ""; "```"; "code"; "```"; ""; "---"; ""; "> q"; ""; "| a |"; "| - |"; "| 1 |"; ""; "one two three four five six seven" |]
+    let edits =
+        [ "a line above", Array.append [| "new"; "" |] doc
+          "a block in the middle changed", (doc |> Array.mapi (fun i l -> if i = 5 then "- b changed and longer than the row is wide" else l))
+          "the first block gone", doc.[2..]
+          "a block twice", Array.concat [ doc; [| "" |]; doc ]
+          "back", doc ]
+    let kept = MarkdownPage(TextEngine.approximate)
+    let set (page: MarkdownPage) (lines: string[]) (w: float32) =
+        page.Arrange(Parser.parseLines lines, lines, w, 10.0f)
+        page.Height, List.ofArray page.Fragments, List.ofSeq page.Decorations
+    set kept doc 160.0f |> ignore
+    for name, lines in edits do
+        check ("set again, " + name) (set kept lines 160.0f = set (MarkdownPage(TextEngine.approximate)) lines 160.0f)
+    check "set again at another width" (set kept doc 90.0f = set (MarkdownPage(TextEngine.approximate)) doc 90.0f)
+
 let suites : Test list =
     [ testList "Widgets"
         [ section "Theme contrast" contrastTests
@@ -1260,4 +1278,5 @@ let suites : Test list =
           section "Property widgets" propertiesTests
           section "The code editor" editorTests
           section "The split pane" splitTests
-          section "Markdown" markdownTests ] ]
+          section "Markdown" markdownTests
+          section "Markdown set again" markdownResetTests ] ]

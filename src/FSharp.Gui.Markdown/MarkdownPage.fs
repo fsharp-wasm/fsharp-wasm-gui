@@ -1,6 +1,7 @@
 namespace FSharp.Gui
 
 open System
+open System.Collections.Generic
 open FSharp.Math
 open FSharp.Graphics.Core
 open FSharp.Wasm.Edit
@@ -41,13 +42,20 @@ type Decoration =
     /// A task box, and the source line that holds it.
     | CheckMark of Rect * checked': bool * line: int
 
+/// A top-level block as it was set, from its own top and its first source line.
+type private Laid = { Fragments: Fragment[]; Decorations: Decoration[]; Height: float32 }
+
 /// A Markdown document set at a width: fragments of text that know their place in the source, and decorations.  Set once and drawn by the rows that are seen; a press on the page is a place in the
 /// source, and a passage of the source is rectangles on the page.
+///
+/// Setting is kept block by block: after a change, only the blocks that read differently are set again, and the others are moved to where they now stand.
 type MarkdownPage(text: ITextEngine) =
     let metrics = TextMetrics text
     let fragments = ResizeArray<Fragment>()
     let decorations = ResizeArray<Decoration>()
     let mutable sorted : Fragment[] = [||]
+    // the blocks of the document as set, by the source they were set from
+    let mutable kept = Dictionary<string, Laid>()
     let mutable nodes : Node list = []
     let mutable source : string[] = [||]
     let mutable width = 0.0f
@@ -196,6 +204,52 @@ type MarkdownPage(text: ITextEngine) =
             decorations.Add(Stroke(Rect.create x (y + 6.0f) w 2.0f))
             y + 14.0f
 
+    let moveRect (dy: float32) (r: Rect) = Rect.create r.X (r.Y + dy) r.W r.H
+    let move (dy: float32) (lines: int) (f: Fragment) = { f with Y = f.Y + dy; Line = (if f.Line < 0 then f.Line else f.Line + lines) }
+    let moveDecoration (dy: float32) (lines: int) (d: Decoration) =
+        match d with
+        | Panel r -> Panel(moveRect dy r)
+        | Bar r -> Bar(moveRect dy r)
+        | Stroke r -> Stroke(moveRect dy r)
+        | CheckMark(r, on, line) -> CheckMark(moveRect dy r, on, line + lines)
+
+    /// Set one block at the top of the page; its pieces are taken off again and kept relative to it.
+    let lay (node: Node) (first: bool) : Laid =
+        let f0 = fragments.Count
+        let d0 = decorations.Count
+        let bottom = block node 0.0f 0.0f width Ink.Body first
+        let own = Array.init (fragments.Count - f0) (fun i -> move 0.0f -node.First fragments.[f0 + i])
+        let drawn = Array.init (decorations.Count - d0) (fun i -> moveDecoration 0.0f -node.First decorations.[d0 + i])
+        fragments.RemoveRange(f0, fragments.Count - f0)
+        decorations.RemoveRange(d0, decorations.Count - d0)
+        // in reading order: blocks do not overlap, so the page is in order when each of them is
+        { Fragments = own |> Array.sortBy (fun f -> struct (f.Y, f.X)); Decorations = drawn; Height = bottom }
+
+    /// Set the blocks one under the other, each from what was kept when its source reads the same.
+    let assemble (document: Node list) =
+        let next = Dictionary<string, Laid>()
+        let mutable at = 0.0f
+        let mutable first = true
+        for node in document do
+            if not first then at <- at + size * 0.7f
+            // the first block of a page has no space above a heading
+            let key = (if first then "^" else "") + String.Join("\n", Array.sub source node.First (node.Last - node.First + 1))
+            let laid =
+                match kept.TryGetValue key with
+                | true, found -> found
+                | _ ->
+                    match next.TryGetValue key with
+                    | true, found -> found
+                    | _ -> lay node first
+            next.[key] <- laid
+            for f in laid.Fragments do fragments.Add(move at node.First f)
+            for d in laid.Decorations do decorations.Add(moveDecoration at node.First d)
+            at <- at + laid.Height
+            first <- false
+        kept <- next
+        height <- at
+        sorted <- fragments.ToArray()
+
     member _.Height = height
     member _.Fragments = sorted
     member _.Decorations = decorations
@@ -205,14 +259,14 @@ type MarkdownPage(text: ITextEngine) =
     member _.Arrange(document: Node list, lines: string[], w: float32, px: float32) =
         if not (obj.ReferenceEquals(document, nodes) && obj.ReferenceEquals(lines, source) && w = width && px = size) then
             if metrics.Count > 20000 then metrics.Clear()
+            if w <> width || px <> size then kept.Clear()
             nodes <- document
             source <- lines
             width <- w
             size <- px
             fragments.Clear()
             decorations.Clear()
-            height <- blocks document 0.0f 0.0f w Ink.Body
-            sorted <- fragments.ToArray() |> Array.sortBy (fun f -> struct (f.Y, f.X))
+            assemble document
 
     /// The x of unit `i` of a fragment from the fragment's start.
     member _.Offsets(f: Fragment) : float32[] = offsets f
