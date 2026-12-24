@@ -73,7 +73,17 @@ type PaletteOutcome<'msg> =
     /// close it and do this
     | Do of 'msg
 
+/// How the palette looks beyond what its commands give it: what the empty query says, what an empty list says, and the icon of the search (the gui has no icon set of its own: an application
+/// draws it from its own).
+type PaletteLook =
+    { Placeholder: string
+      NoMatch: string
+      Search: (float32 -> Color -> Scene) option }
+
 module Palette =
+
+    /// The look of a palette that says `placeholder` when its query is empty, says "No command matches." when nothing is found and has no icon of search.
+    let look (placeholder: string) : PaletteLook = { Placeholder = placeholder; NoMatch = "No command matches."; Search = None }
 
     let start : PaletteState = { Query = TextBuf.empty; Index = 0 }
 
@@ -89,28 +99,38 @@ module Palette =
         let found = Commands.search all model p.Query.Text
         found, max 0 (min (found.Length - 1) p.Index)
 
-    /// What a key does while the palette is open: Escape leaves, Enter does the lit command when it can be done, Up and Down move, and every other key is the query's (the keys of `TextBuf`).
+    /// What a key does to an open palette short of running a command: Escape leaves (`None`), Up and Down move the light (a light that goes past the list is kept inside it by `hits`), and every
+    /// other key is the query's (the keys of `TextBuf`; one that is not the line's changes nothing).  Enter is not here: running the lit command needs the commands, see `key`.  An application whose
+    /// model is made before its commands (it cannot name them) takes its keys with this.
+    let step (shift: bool) (k: string) (p: PaletteState) : PaletteState option =
+        match k with
+        | "Escape" -> None
+        | "Up" -> Some { p with Index = max 0 (p.Index - 1) }
+        | "Down" -> Some { p with Index = p.Index + 1 }
+        | _ ->
+            match TextBuf.key shift k p.Query with
+            | Some q -> Some { Query = q; Index = 0 }
+            | None -> Some p
+
+    /// What a key does while the palette is open: Escape leaves, Enter does the lit command when it can be done, the others are `step`.
     let key (shift: bool) (all: Command<'m, 'a> list) (model: 'm) (k: string) (p: PaletteState) : PaletteOutcome<'a> =
         match k with
-        | "Escape" -> PaletteOutcome.Close
         | "Enter" ->
             let found, lit = hits all model p
             (match List.tryItem lit found with
              | Some c when c.Enabled model -> PaletteOutcome.Do(c.Run model)
              | _ -> PaletteOutcome.Close)
-        | "Up" -> PaletteOutcome.Stay { p with Index = max 0 (p.Index - 1) }
-        | "Down" -> PaletteOutcome.Stay { p with Index = p.Index + 1 }
         | _ ->
-            match TextBuf.key shift k p.Query with
-            | Some q -> PaletteOutcome.Stay { Query = q; Index = 0 }
-            | None -> PaletteOutcome.Stay p
+            match step shift k p with
+            | Some next -> PaletteOutcome.Stay next
+            | None -> PaletteOutcome.Close
 
     /// A text the platform typed (an umlaut, `@` of AltGr) goes into the query.
     let text (t: string) (p: PaletteState) : PaletteState = { Query = TextBuf.typed t p.Query; Index = 0 }
 
     /// The palette over a window of size `win`: a backdrop that closes it when pressed, the query with its caret, the hits with their icons, groups and keys, and what each key does at the foot.
-    /// `onClose` and `onRun` are what the application does when a backdrop or a row is pressed.  `placeholder` is what the empty query says.
-    let view (ui: Ui<'ui>) (all: Command<'m, 'a> list) (model: 'm) (p: PaletteState) (win: Vec2) (placeholder: string) (onClose: unit -> unit) (onRun: 'a -> unit) : Scene =
+    /// `onClose` and `onRun` are what the application does when a backdrop or a row is pressed.  `look` says what the empty query and an empty list say, and draws the icon of the search.
+    let view (ui: Ui<'ui>) (all: Command<'m, 'a> list) (model: 'm) (p: PaletteState) (win: Vec2) (look: PaletteLook) (onClose: unit -> unit) (onRun: 'a -> unit) : Scene =
         let th = ui.Theme
         let found, lit = hits all model p
         let w = min 580.0f (win.X - 32.0f)
@@ -137,7 +157,7 @@ module Palette =
                          else shift (w - 16.0f - Ui.textWidth ui 11.0f keys - 12.0f) 11.0f (Text(keys, Ui.textStyle ui 11.0f (if on then th.OnAccent else th.Focus)))) ]
             shift 8.0f (58.0f + float32 i * rowH) (Ui.interactive ui id (fun () -> onClose (); (if enabled then onRun (c.Run model))) body)
         let query =
-            if p.Query.Text = "" then Text(placeholder, Ui.textStyle ui 15.0f th.TextMuted)
+            if p.Query.Text = "" then Text(look.Placeholder, Ui.textStyle ui 15.0f th.TextMuted)
             else
                 let before = Ui.textWidth ui 15.0f (p.Query.Text.Substring(0, p.Query.Caret))
                 Group [ Text(p.Query.Text, Ui.textStyle ui 15.0f th.Text)
@@ -146,9 +166,10 @@ module Palette =
                 shift x y
                     (Semantic(Semantics.create id Role.StaticText ("Command palette, " + string found.Length + " commands"),
                               Group [ rectangle { bounds 0.0f 0.0f w h; radius 12.0f; fill th.Surface; stroke th.Border 1.0f; shadow 0 14 40 (rgba 0 0 0 190) }
-                                      shift 18.0f 17.0f query
+                                      (match look.Search with Some draw -> shift 18.0f 17.0f (draw 20.0f th.TextMuted) | None -> Empty)
+                                      shift (if look.Search.IsSome then 50.0f else 18.0f) 17.0f query
                                       rectangle { bounds 0.0f 52.0f w 1.0f; fill th.Border }
                                       Group(visible |> List.mapi row)
-                                      (if found.IsEmpty then shift 20.0f 70.0f (Text("No command matches.", Ui.textStyle ui 13.0f th.TextMuted)) else Empty)
+                                      (if found.IsEmpty then shift 20.0f 70.0f (Text(look.NoMatch, Ui.textStyle ui 13.0f th.TextMuted)) else Empty)
                                       shift 18.0f (h - 26.0f)
                                           (Text(sprintf "%d of %d   ·   ↑ ↓ move   Enter do it   Esc close" (if found.IsEmpty then 0 else lit + 1) found.Length, Ui.textStyle ui 11.0f th.TextMuted)) ])) ]
