@@ -482,6 +482,22 @@ let toolbarTests () =
     check "toolbar: Home and End go to the ends" (fst (keyed "tools/up" "Home") = Some "tools/new" && fst (keyed "tools/up" "End") = Some "tools/down")
     check "toolbar: a button that is not in a toolbar leaves its arrows to the application" (keyed "save" "ArrowRight" = (Some "save", "Right"))
     reset ()
+    // the tooltip of the tool under the pointer: its name and its key, held inside the width that is given
+    let texts (s: Scene) =
+        let found = ResizeArray<string>()
+        let rec walk (s: Scene) =
+            match s with
+            | Text(t, _) -> found.Add t
+            | Group items -> List.iter walk items
+            | Transform(_, c) -> walk c
+            | _ -> ()
+        walk s
+        List.ofSeq found
+    let hint (tool: string) = if tool = "new" then "Ctrl+N" else ""
+    let over (tool: string) = { mkUi () with State = { UiState.empty with Hover = Some("tools/" + tool) } }
+    check "toolbar: no tooltip without a tool under the pointer" (texts (Toolbar.tooltip ui "tools" 400.0f hint entries) = [])
+    check "toolbar: the tooltip names the tool and its key" (texts (Toolbar.tooltip (over "new") "tools" 400.0f hint entries) = [ "New project"; "Ctrl+N" ])
+    check "toolbar: a tool without a key has its name alone" (texts (Toolbar.tooltip (over "up") "tools" 400.0f hint entries) = [ "Move up"; "" ])
     // the places
     let placed = Toolbar.layout ui entries
     let side = Toolbar.toolSize ui
