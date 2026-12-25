@@ -19,18 +19,6 @@ module Flow =
         Group(List.rev placed)
 
 module Fit =
-    /// The text, or as much of its beginning as has room in `width`, ended by "…".
-    let text (ui: Ui<'m>) (size: float32) (width: float32) (s: string) : string =
-        if Ui.textWidth ui size s <= width then s
-        else
-            // the longest beginning that fits, by halves
-            let rec find (lo: int) (hi: int) =
-                if lo >= hi then lo
-                else
-                    let mid = (lo + hi + 1) / 2
-                    if Ui.textWidth ui size (s.Substring(0, mid) + "…") <= width then find mid hi else find lo (mid - 1)
-            s.Substring(0, find 0 s.Length) + "…"
-
     /// The text broken at spaces into lines of at most `width`; a word that is wider than that is cut.
     let lines (ui: Ui<'m>) (size: float32) (width: float32) (s: string) : string list =
         let full, last =
@@ -38,7 +26,7 @@ module Fit =
             |> Array.fold (fun (full: string list, line: string) word ->
                 let longer = if line = "" then word else line + " " + word
                 if line = "" || Ui.textWidth ui size longer <= width then full, longer else line :: full, word) ([], "")
-        List.rev (last :: full) |> List.map (text ui size width)
+        List.rev (last :: full) |> List.map (Ui.ellipsis ui size width)
 
 /// Text that goes on in the next line where the width ends.
 module Paragraph =
@@ -97,7 +85,7 @@ module Card =
         let rightH = (if p.Value = "" then 0.0f else large * 1.2f) + (match pill with Some _ -> (if p.Value = "" then 24.0f else 30.0f) | None -> 0.0f)
         let height = max th.Target (max leftH rightH + 2.0f * pad)
         let edge = width - pad - arrow
-        let line (size: float32) (color: Color) (s: string) = Text(Fit.text ui size textW s, Ui.textStyle ui size color)
+        let line (size: float32) (color: Color) (s: string) = Text(Ui.ellipsis ui size textW s, Ui.textStyle ui size color)
         let face =
             Group [
                 rectangle { bounds 0.0f 0.0f width height; radius (th.Radius + 4.0f)
@@ -131,7 +119,7 @@ module Choice =
             let ground = if on then th.Accent elif Ui.isHover ui cid then th.SurfaceRaised else th.Surface
             let face =
                 Group [ rectangle { bounds 0.0f 0.0f w h; radius (h * 0.5f); fill ground; stroke (if on then th.Accent else th.Control) 1.0f }
-                        shift th.PadX ((h - th.FontSize * 1.2f) * 0.5f) (Text(Fit.text ui th.FontSize (w - 2.0f * th.PadX) text, Ui.textStyle ui th.FontSize (if on then th.OnAccent else th.Text)))
+                        shift th.PadX ((h - th.FontSize * 1.2f) * 0.5f) (Text(Ui.ellipsis ui th.FontSize (w - 2.0f * th.PadX) text, Ui.textStyle ui th.FontSize (if on then th.OnAccent else th.Text)))
                         Ui.focusRing ui cid w h (h * 0.5f) ]
             let act (a: SemanticAction) = match a with SemanticAction.Activate -> onSelect i | _ -> ()
             Ui.semantic ui cid Role.Option text (fun s -> { s with Selected = on }) act (Ui.interactive ui cid (fun () -> onSelect i) (Ui.reach ui w h face))

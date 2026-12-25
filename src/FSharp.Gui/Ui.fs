@@ -83,6 +83,19 @@ module Ui =
     let textWidth (ui: Ui<'m>) (size: float32) (s: string) : float32 =
         if s.Length = 0 then 0.0f else (ui.Text.Layout(s, textStyle ui size Color.Black, 0.0f)).Width
 
+    /// The text as it fits `width`: whole, or cut at a character with an ellipsis.
+    let ellipsis (ui: Ui<'m>) (size: float32) (width: float32) (s: string) : string =
+        if textWidth ui size s <= width then s
+        else
+            // the longest start that fits, found by halving: a long note is measured a few times, not once a character
+            let mutable lo = 0
+            let mutable hi = s.Length - 1
+            while lo < hi do
+                let mid = (lo + hi + 1) / 2
+                if textWidth ui size (s.Substring(0, mid) + "…") <= width then lo <- mid else hi <- mid - 1
+            let cut = if lo > 0 && Char.IsHighSurrogate s.[lo - 1] then lo - 1 else lo
+            s.Substring(0, cut).TrimEnd() + "…"
+
     /// Move content so its natural top-left is the origin.
     let normalize (ui: Ui<'m>) (s: Scene) : Scene * Vec2 =
         let b = measure ui s
@@ -205,7 +218,9 @@ module Ui =
     ///
     /// `rootText` is the same for a host that has a text event (`TextInput`): what was typed reaches `onText` as the platform made it, and `onKey` only gets the keys that are not text
     /// (Backspace, Enter, the arrows, Space for the widgets that take it).  `root` does not hear text: an app that edits text takes `rootText`.
-    let rootText (ui: Ui<'m>) (onKey: string -> unit) (onText: string -> unit) (content: Scene) : Scene =
+    ///
+    /// `claims` names the keys the application takes itself now, before the toolkit (a code editor that has the focus takes Tab to indent).
+    let rootClaiming (claims: string -> bool) (ui: Ui<'m>) (onKey: string -> unit) (onText: string -> unit) (content: Scene) : Scene =
         Reactive(
             (fun e ->
                 match e with
@@ -213,12 +228,14 @@ module Ui =
                 | KeyUp ("ShiftLeft" | "ShiftRight" | "Shift") -> emit ui (UiMsg.Shift false); true
                 | KeyDown k ->
                     let k' = keyName k
-                    if not (handleKey ui content k') then onKey k'
+                    if claims k' || not (handleKey ui content k') then onKey k'
                     true
                 | TextInput t -> onText t; true
                 | PointerDown _ -> emit ui UiMsg.Blur; false
                 | _ -> false),
             content)
+
+    let rootText (ui: Ui<'m>) (onKey: string -> unit) (onText: string -> unit) (content: Scene) : Scene = rootClaiming (fun _ -> false) ui onKey onText content
 
     let root (ui: Ui<'m>) (onKey: string -> unit) (content: Scene) : Scene = rootText ui onKey ignore content
 
