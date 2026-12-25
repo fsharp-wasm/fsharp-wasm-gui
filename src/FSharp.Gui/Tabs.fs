@@ -92,7 +92,8 @@ module Tabs =
     /// The strip named "Tabs"; prefer `viewNamed`.
     let view (ui: Ui<'m>) (id: string) (p: Props) : Scene = viewNamed ui id "Tabs" p
 
-/// Choices of which one is taken, side by side in one frame: a view, a period, a language.  For panels with a strip of tabs, `Tabs`.
+/// Choices of which one is taken, side by side in one frame: a view, a period, a language.  For panels with a strip of tabs, `Tabs`; for the value of a form on a
+/// touch screen, `Choice`.
 module Segmented =
 
     type Item = { Text: string; Chosen: bool; Choose: unit -> unit }
