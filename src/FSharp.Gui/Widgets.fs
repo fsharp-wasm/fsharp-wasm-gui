@@ -368,6 +368,51 @@ module TextField =
 module ScrollView =
     type Props = { Width: float32; Height: float32; Offset: float32; OnScroll: float32 -> unit }
 
+    /// How far a pressed pointer goes up or down before the press is a drag of the page and no longer a tap on what it is on.
+    let slop : float32 = 10.0f
+
+    /// A press that a widget takes never reaches the region around it, so every handler of the content is told to give it up to the region once it has gone `slop` pixels
+    /// up or down (and more up or down than aside: a slider and a text field keep their drags).  A grid keeps every drag: it selects a range with one.
+    let private draggable (press: Vec2 voption ref) (dragging: bool ref) (drag: float32 -> unit) : Scene -> Scene =
+        let handler (h: InputEvent -> bool) (e: InputEvent) : bool =
+            match e with
+            | PointerDown(p, 0) ->
+                press.Value <- ValueSome p
+                dragging.Value <- false
+                h e
+            | PointerMove p when press.Value.IsSome ->
+                let p0 = press.Value.Value
+                let dx, dy = p.X - p0.X, p.Y - p0.Y
+                if dragging.Value || (abs dy > slop && abs dy > abs dx) then
+                    dragging.Value <- true
+                    drag dy
+                    true
+                else h e
+            | PointerUp _ ->
+                press.Value <- ValueNone
+                // what was dragged was not tapped
+                if dragging.Value then (dragging.Value <- false; true) else h e
+            | _ -> h e
+        let rec walk (s: Scene) : Scene =
+            match s with
+            | Reactive(h, c) -> Reactive(handler h, walk c)
+            | Semantic(i, _) when i.Role = Role.Grid -> s
+            | Semantic(i, c) -> Semantic(i, walk c)
+            | Group cs -> Group(List.map walk cs)
+            | Stack(p, cs) -> Stack(p, List.map walk cs)
+            | Padding(i, c) -> Padding(i, walk c)
+            | Transform(m, c) -> Transform(m, walk c)
+            | Clip(r, c) -> Clip(r, walk c)
+            | Opacity(a, c) -> Opacity(a, walk c)
+            | Cursor(k, c) -> Cursor(k, walk c)
+            | Animated(t, c) -> Animated(t, walk c)
+            | Blur(s, c) -> Blur(s, walk c)
+            | ColorFilter(m, c) -> ColorFilter(m, walk c)
+            | BlendMode(b, c) -> BlendMode(b, walk c)
+            | Mask(m, c) -> Mask(m, walk c)
+            | other -> other
+        walk
+
     /// A scrollable region: the wheel, a drag of the pointer or of a finger on what is not a widget, and from the keyboard the arrows (36 px), Home and End once it has the focus.  `name` says
     /// what is in it.
     let viewNamed (ui: Ui<'m>) (id: string) (name: string) (p: Props) (content: Scene) : Scene =
@@ -381,12 +426,18 @@ module ScrollView =
                 let barY = (p.Height - barH) * (off / maxOff)
                 rectangle { bounds (p.Width - 6.0f) barY 4.0f barH; radius 2.0f; fill (Color.withAlpha 0.55f th.TextMuted) }
             else Empty
+        let content =
+            if maxOff <= 0.0f then inner
+            else
+                draggable (ref ValueNone) (ref false) (fun dy ->
+                    ui.Send(ui.Lift UiMsg.Release)
+                    p.OnScroll (Scalar.clamp 0.0f maxOff (off - dy))) inner
         let body =
             Group [
                 // the area the region answers for (a press on it focuses it, the wheel scrolls it) is BELOW the content: a picked shape hides what is under it, so above the
                 // content it would take every press and the widgets inside could not be reached
                 rectangle { bounds 0.0f 0.0f p.Width p.Height; fill Color.Transparent }
-                Clip(Rect.create 0.0f 0.0f p.Width p.Height, Scene.translate 0.0f (-off) inner)
+                Clip(Rect.create 0.0f 0.0f p.Width p.Height, Scene.translate 0.0f (-off) content)
                 bar
                 Ui.focusRing ui id p.Width p.Height 4.0f
             ]

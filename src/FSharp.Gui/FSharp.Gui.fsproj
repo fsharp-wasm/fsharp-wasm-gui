@@ -34,6 +34,7 @@
     <Compile Include="TextMetrics.fs" />
     <Compile Include="TextFlow.fs" />
     <Compile Include="CodeEditor.fs" />
+    <Compile Include="Touch.fs" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="$(FSharpGraphicsRoot)/src/FSharp.Math/FSharp.Math.fsproj" />
