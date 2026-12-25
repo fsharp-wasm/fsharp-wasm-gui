@@ -96,3 +96,92 @@ module Stat =
         | None -> Semantic(Semantics.create id SemanticRoles.staticText name, body)
         | Some go ->
             Ui.semantic ui id Role.Button name (fun s -> s) (fun a -> match a with SemanticAction.Activate -> go () | _ -> ()) (Ui.interactive ui id go body)
+
+/// Items of one height in as many columns as fit: the figures and the charts of a dashboard.
+module TileGrid =
+
+    type Props =
+        { /// the room across
+          Width: float32
+          /// no item is narrower than this (unless the room is)
+          Least: float32
+          /// no more columns than this
+          Most: int
+          Height: float32
+          Gap: float32 }
+
+    let columns (p: Props) (count: int) : int = max 1 (min p.Most (min count (int ((p.Width + p.Gap) / (p.Least + p.Gap)))))
+
+    /// The items, each given its width, and how high they came out.
+    let view (p: Props) (items: (float32 -> Scene) list) : Scene * float32 =
+        match items.Length with
+        | 0 -> Empty, 0.0f
+        | count ->
+            let across = columns p count
+            let w = (p.Width - float32 (across - 1) * p.Gap) / float32 across
+            let place (i: int) (item: float32 -> Scene) =
+                Scene.translate (float32 (i % across) * (w + p.Gap)) (float32 (i / across) * (p.Height + p.Gap)) (item w)
+            let rows = (count + across - 1) / across
+            Group(List.mapi place items), float32 rows * (p.Height + p.Gap) - p.Gap
+
+/// What stands where there is nothing yet: a picture, what is missing, and what can be done about it.
+module EmptyState =
+
+    type Props =
+        { /// drawn in a square of `PictureSize`; `Scene.Empty` for none
+          Picture: Scene
+          PictureSize: float32
+          Title: string
+          About: string
+          Actions: (string * Button.Props) list }
+
+    /// Centred in the room, its middle a little above the middle of the room.
+    let view (ui: Ui<'m>) (width: float32) (height: float32) (p: Props) : Scene =
+        let th = ui.Theme
+        let big = th.FontSize + 4.0f
+        let mid (w: float32) = max 0.0f ((width - w) * 0.5f)
+        let line (size: float32) (color: Color) (y: float32) (s: string) =
+            let s = Ui.ellipsis ui size width s
+            Scene.translate (mid (Ui.textWidth ui size s)) y (Text(s, Ui.textStyle ui size color))
+        let row, rowWidth = Button.row ui p.Actions
+        let y = max 8.0f (height * 0.5f - 90.0f)
+        Group [ Scene.translate (mid p.PictureSize) y p.Picture
+                line big th.Text (y + p.PictureSize + 16.0f) p.Title
+                line th.FontSize th.TextMuted (y + p.PictureSize + 46.0f) p.About
+                Scene.translate (mid rowWidth) (y + p.PictureSize + 82.0f) row ]
+
+/// What waits for somebody, one line each, the most pressing first: a dot of its tone, what it is, and why it is there.  A line is a button.
+module Notices =
+
+    type Notice =
+        { Id: string
+          Title: string
+          Note: string
+          Tone: Shell.Tone
+          Open: unit -> unit }
+
+    let private step = 34.0f
+
+    /// As many lines as the room holds; when there are more, the last line says how many.
+    let view (ui: Ui<'m>) (width: float32) (height: float32) (notices: Notice list) : Scene =
+        let th = ui.Theme
+        let small = th.FontSize - 2.0f
+        let room = max 0 (int (height / step))
+        let count = notices.Length
+        let shown = if count <= room then count else max 0 (room - 1)
+        let line (i: int) (n: Notice) : Scene =
+            let h = step - 2.0f
+            let noteWidth = Ui.textWidth ui small n.Note
+            let face =
+                Group [ rectangle { bounds 0.0f 0.0f width h; radius 7.0f; fill (if Ui.isHover ui n.Id then th.SurfaceRaised else Color.Transparent) }
+                        circle { at 10.0f 16.0f; radius 4.0f; fill (Shell.toneAccent th n.Tone) }
+                        Scene.translate 24.0f 8.0f (Text(Ui.ellipsis ui th.FontSize (width - noteWidth - 44.0f) n.Title, Ui.textStyle ui th.FontSize th.Text))
+                        Scene.translate (width - noteWidth - 8.0f) 9.0f (Text(n.Note, Ui.textStyle ui small th.TextMuted))
+                        Ui.focusRing ui n.Id width h 7.0f ]
+            let act (a: SemanticAction) = match a with SemanticAction.Activate -> n.Open() | _ -> ()
+            Scene.translate 0.0f (float32 i * step) (Ui.semantic ui n.Id Role.Button (n.Title + ", " + n.Note) id act (Ui.interactive ui n.Id n.Open (Ui.reach ui width h face)))
+        let rest =
+            if shown = count || room = 0 then Empty
+            else Scene.translate 24.0f (float32 shown * step + 8.0f) (Text("and " + string (count - shown) + " more", Ui.textStyle ui small th.TextMuted))
+        Group((notices |> List.truncate shown |> List.mapi line) @ [ rest ])
+

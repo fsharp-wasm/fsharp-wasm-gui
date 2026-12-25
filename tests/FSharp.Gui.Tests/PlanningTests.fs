@@ -140,6 +140,48 @@ let private frameParts =
             let node = SemanticTree.walk tile |> Array.find (fun s -> s.Id = "s")
             node.Act SemanticAction.Activate
             Expect.equal (node.Role, node.Name, went.Value) (Role.Button, "Learners: 128, of 150", 1) "pressed"
+        testCase "a card says its heading and gives its content the room inside" <| fun () ->
+            let ui = mkUi ()
+            let room = ref (0.0f, 0.0f)
+            let card = Panel.section ui { Panel.card with Padding = 18.0f } "Fees" 300.0f 200.0f (fun w h -> room.Value <- (w, h); Empty)
+            let heading = SemanticTree.walk card |> Array.find (fun s -> s.Role = Role.Heading 2)
+            Expect.equal (heading.Name, room.Value) ("Fees", (264.0f, 142.0f)) "heading and room"
+        testCase "a segmented control says which choice is taken, and takes another" <| fun () ->
+            let ui = mkUi ()
+            let took = ref ""
+            let item name chosen : Segmented.Item = { Text = name; Chosen = chosen; Choose = fun () -> took.Value <- name }
+            let scene, width = Segmented.view ui "v" "View" [ item "Table" true; item "Board" false ]
+            let nodes = SemanticTree.walk scene
+            let board = nodes |> Array.find (fun s -> s.Id = "v/1")
+            board.Act SemanticAction.Activate
+            Expect.equal (nodes |> Array.filter (fun s -> s.Selected) |> Array.map (fun s -> s.Name)) [| "Table" |] "the chosen one"
+            Expect.equal (took.Value, width > 80.0f) ("Board", true) "taken"
+        testCase "tiles stand in as many columns as fit" <| fun () ->
+            let widths = ResizeArray<float32>()
+            let item (w: float32) = widths.Add w; Empty
+            let grid : TileGrid.Props = { Width = 640.0f; Least = 200.0f; Most = 4; Height = 100.0f; Gap = 20.0f }
+            let _, high = TileGrid.view grid [ item; item; item; item ]
+            Expect.equal (TileGrid.columns grid 4, widths.[0], high) (3, 200.0f, 220.0f) "three across, two rows"
+            Expect.equal (TileGrid.columns { grid with Width = 100.0f } 4, snd (TileGrid.view grid [])) (1, 0.0f) "narrow, and nothing"
+        testCase "where there is nothing, the actions are buttons" <| fun () ->
+            let ui = mkUi ()
+            let added = ref 0
+            let scene =
+                EmptyState.view ui 400.0f 300.0f
+                    { Picture = Empty; PictureSize = 40.0f; Title = "No learners yet"; About = "Add the first one."
+                      Actions = [ "add", Button.make "Add" (fun () -> added.Value <- added.Value + 1); "import", Button.make "Import" ignore ] }
+            (SemanticTree.walk scene |> Array.find (fun s -> s.Id = "add")).Act SemanticAction.Activate
+            let _, width = Button.row ui [ "a", Button.make "Add" ignore; "b", Button.make "Add" ignore ]
+            Expect.equal (added.Value, width) (1, 2.0f * Button.width ui (Button.make "Add" ignore) + ui.Theme.Gap) "pressed, side by side"
+        testCase "notices open what they name, and say how many do not fit" <| fun () ->
+            let ui = mkUi ()
+            let opened = ref ""
+            let notices : Notices.Notice list =
+                [ for i in 1 .. 5 -> { Id = "n" + string i; Title = "Task " + string i; Note = "due"; Tone = Shell.Warn; Open = fun () -> opened.Value <- "n" + string i } ]
+            let nodes = SemanticTree.walk (Notices.view ui 320.0f 110.0f notices)
+            (nodes |> Array.find (fun s -> s.Id = "n2")).Act SemanticAction.Activate
+            Expect.equal (opened.Value, nodes |> Array.filter (fun s -> s.Role = Role.Button) |> Array.length) ("n2", 2) "two of five"
+            Expect.equal (SemanticTree.walk (Notices.view ui 320.0f 300.0f notices) |> Array.filter (fun s -> s.Role = Role.Button) |> Array.length) 5 "all of them"
         testCase "text is cut with an ellipsis to fit" <| fun () ->
             let ui = mkUi ()
             let long = "A very long name of a learner that does not fit"

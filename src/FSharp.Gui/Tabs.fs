@@ -91,3 +91,34 @@ module Tabs =
 
     /// The strip named "Tabs"; prefer `viewNamed`.
     let view (ui: Ui<'m>) (id: string) (p: Props) : Scene = viewNamed ui id "Tabs" p
+
+/// Choices of which one is taken, side by side in one frame: a view, a period, a language.  For panels with a strip of tabs, `Tabs`.
+module Segmented =
+
+    type Item = { Text: string; Chosen: bool; Choose: unit -> unit }
+
+    let private inset = 3.0f
+    let private between = 2.0f
+
+    /// The control named `name`, and how wide it is.
+    let view (ui: Ui<'m>) (id: string) (name: string) (items: Item list) : Scene * float32 =
+        let th = ui.Theme
+        let h = th.ControlHeight
+        let face = h - 2.0f * inset
+        let radius' = max 0.0f (th.Radius - 1.0f)
+        let part (i: int, x: float32) (item: Item) : Scene * (int * float32) =
+            let sid = id + "/" + string i
+            let w = Ui.textWidth ui th.FontSize item.Text + 24.0f
+            let fillColor = if item.Chosen then th.Accent elif Ui.isHover ui sid then th.SurfaceRaised else Color.Transparent
+            let drawn =
+                Group [ rectangle { bounds 0.0f 0.0f w face; radius radius'; fill fillColor }
+                        Scene.translate 12.0f ((face - th.FontSize * 1.2f) * 0.5f) (Text(item.Text, Ui.textStyle ui th.FontSize (if item.Chosen then th.OnAccent else th.Text)))
+                        Ui.focusRing ui sid w face radius' ]
+            let act (a: SemanticAction) = match a with SemanticAction.Activate -> item.Choose() | _ -> ()
+            let choice =
+                Ui.semantic ui sid Role.Tab item.Text (fun s -> { s with Selected = item.Chosen }) act (Ui.interactive ui sid item.Choose (Ui.reach ui w face drawn))
+            Scene.translate x inset choice, (i + 1, x + w + between)
+        let parts, (_, ends) = List.mapFold part (0, inset) items
+        let width = max (2.0f * inset) (ends - between + inset)
+        let frame = rectangle { bounds 0.0f 0.0f width h; radius (th.Radius + 2.0f); fill th.Surface; stroke th.Border 1.0f }
+        Semantic(Semantics.create id Role.TabList name, Group(frame :: parts)), width

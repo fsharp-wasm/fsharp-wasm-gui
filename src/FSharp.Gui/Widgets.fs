@@ -49,12 +49,9 @@ module Panel =
 
     let card : Props = { Padding = 14.0f; Radius = 10.0f; Fill = ValueNone; Border = true; Shadow = true }
 
-    /// Background that hugs the (measured) content.
-    let view (ui: Ui<'m>) (p: Props) (content: Scene) : Scene =
+    /// The ground of a card of this size.
+    let ground (ui: Ui<'m>) (p: Props) (w: float32) (h: float32) : Scene =
         let th = ui.Theme
-        let inner, size = Ui.normalize ui content
-        let w = size.X + p.Padding * 2.0f
-        let h = size.Y + p.Padding * 2.0f
         let fillColor = defaultValueArg p.Fill th.Surface
         let bg =
             rectangle {
@@ -69,7 +66,24 @@ module Panel =
                 let sh2 = if p.Shadow then Shapes.withShadow (Shadow.simple 0.0f 6.0f 18.0f (Color.rgba 0uy 0uy 0uy 90uy)) sh1 else sh1
                 Shape sh2
             | other -> other
-        Group [ bg; Scene.translate p.Padding p.Padding inner ]
+        bg
+
+    /// Background that hugs the (measured) content.
+    let view (ui: Ui<'m>) (p: Props) (content: Scene) : Scene =
+        let inner, size = Ui.normalize ui content
+        Group [ ground ui p (size.X + p.Padding * 2.0f) (size.Y + p.Padding * 2.0f); Scene.translate p.Padding p.Padding inner ]
+
+    /// A card of this size with a heading, and below it the content, which is given the room inside.
+    let section (ui: Ui<'m>) (p: Props) (title: string) (w: float32) (h: float32) (content: float32 -> float32 -> Scene) : Scene =
+        let th = ui.Theme
+        let size = th.FontSize + 2.0f
+        let top = max 0.0f (p.Padding - 4.0f)
+        let below = top + 30.0f
+        let inner = max 0.0f (w - 2.0f * p.Padding)
+        let heading = Text(Ui.ellipsis ui size inner title, Ui.textStyle ui size th.Text)
+        Group [ ground ui p w h
+                Scene.translate p.Padding top (Semantic(Semantics.create "" (Role.Heading 2) title, heading))
+                Scene.translate p.Padding below (content inner (max 0.0f (h - below - top))) ]
 
 module Button =
     type Variant = Primary | Secondary | Danger | Ghost
@@ -84,6 +98,12 @@ module Button =
     let make (text: string) (onClick: unit -> unit) : Props =
         { Text = text; Variant = Primary; Disabled = false; Width = ValueNone; OnClick = onClick }
 
+    /// How wide a button is drawn.
+    let width (ui: Ui<'m>) (p: Props) : float32 =
+        match p.Width with
+        | ValueSome w -> w
+        | ValueNone -> Ui.textWidth ui ui.Theme.FontSize p.Text + ui.Theme.PadX * 2.0f
+
     let view (ui: Ui<'m>) (id: string) (p: Props) : Scene =
         let th = ui.Theme
         let hover, pressed = Ui.isHover ui id, Ui.isPressed ui id
@@ -95,7 +115,7 @@ module Button =
             | Secondary -> (if pressed then th.Border elif hover then th.SurfaceRaised else th.Surface), th.Text
             | Ghost -> (if pressed then th.SurfaceRaised elif hover then th.Surface else Color.Transparent), th.Text
         let tw = Ui.textWidth ui th.FontSize p.Text
-        let w = match p.Width with ValueSome w -> w | ValueNone -> tw + th.PadX * 2.0f
+        let w = width ui p
         let h = th.ControlHeight
         let th_ = th.FontSize * 1.2f
         let body =
@@ -110,6 +130,13 @@ module Button =
         let act (a: SemanticAction) = match a with SemanticAction.Activate -> p.OnClick () | _ -> ()
         let described = Ui.semantic ui id Role.Button p.Text (fun s -> { s with Disabled = p.Disabled }) act
         if p.Disabled then described (Cursor(CursorKind.NotAllowed, Opacity(0.45f, body))) else described (Ui.interactive ui id p.OnClick (Ui.reach ui w h body))
+
+    /// Buttons side by side from the origin, each with its id, and how wide they are together.
+    let row (ui: Ui<'m>) (buttons: (string * Props) list) : Scene * float32 =
+        let gap = ui.Theme.Gap
+        let placed, ends =
+            buttons |> List.fold (fun (acc, x) (id, p) -> Scene.translate x 0.0f (view ui id p) :: acc, x + width ui p + gap) ([], 0.0f)
+        Group(List.rev placed), max 0.0f (ends - gap)
 
 module CheckBox =
     /// A box and its label, one target of at least 24 px (WCAG 2.5.8); the label is the accessible name.
