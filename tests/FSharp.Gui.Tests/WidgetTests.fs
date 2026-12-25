@@ -1286,6 +1286,14 @@ let hostTests () =
     check "host: what points is told to the state of the pointer, and the scene is out of date" (host.State.Finger = ValueSome true && host.Version = before + 1)
     host.Finger false
     check "host: and a mouse again" (host.State.Finger = ValueSome false)
+    let button (h: Host<Counter, CounterMsg>) =
+        Resolve.bounds (Resolve.resolve TextEngine.approximate 10000.0f (h.Build(0.0f, Vec2.create 1000.0f 600.0f))) |> Option.map (fun b -> b.H)
+    let host3 = Host<Counter, CounterMsg>(TextEngine.approximate, { program with View = (fun ui _ _ -> Button.view ui "b" (Button.make "x" ignore)) }, { Count = 0; Window = Vec2.zero; Asking = false }, clock)
+    let forMouse = button host3
+    host3.Finger true
+    check "host: a finger has a finger's targets on a wide window too" (button host3 <> forMouse)
+    host3.Finger false
+    check "host: and a mouse the program's theme again" (button host3 = forMouse)
     // the theme is the program's for the size and the model: what it chose reaches the widgets of the scene
     let drawn (h: Host<Counter, CounterMsg>) (w: float32) = Resolve.bounds (Resolve.resolve TextEngine.approximate 10000.0f (h.Build(0.0f, Vec2.create w 600.0f))) |> Option.map (fun b -> b.H)
     let host2 = Host<Counter, CounterMsg>(TextEngine.approximate, { program with View = (fun ui _ _ -> Button.view ui "b" (Button.make "x" ignore)) }, { Count = 0; Window = Vec2.zero; Asking = false }, clock)

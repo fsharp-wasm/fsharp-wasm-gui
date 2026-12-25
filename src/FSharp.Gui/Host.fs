@@ -60,5 +60,8 @@ type Host<'Model, 'Msg>(text: ITextEngine, program: Program<'Model, 'Msg>, init:
         match program.Fit size model with
         | Some fit -> this.Dispatch fit
         | None -> ()
-        let ui : Ui<'Msg> = { Theme = program.Theme size model; Text = text; State = uiState; Time = time; Lift = program.Lift; Send = this.Dispatch }
+        // a finger has targets of its own size, whatever the program chose for the window: a tablet is as wide as a desk
+        let theme = program.Theme size model
+        let theme = if uiState.Finger = ValueSome true then Theme.touch theme else theme
+        let ui : Ui<'Msg> = { Theme = theme; Text = text; State = uiState; Time = time; Lift = program.Lift; Send = this.Dispatch }
         program.View ui size model
