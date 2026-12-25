@@ -31,6 +31,37 @@ module Fit =
                     if Ui.textWidth ui size (s.Substring(0, mid) + "…") <= width then find mid hi else find lo (mid - 1)
             s.Substring(0, find 0 s.Length) + "…"
 
+    /// The text broken at spaces into lines of at most `width`; a word that is wider than that is cut.
+    let lines (ui: Ui<'m>) (size: float32) (width: float32) (s: string) : string list =
+        let full, last =
+            s.Split(' ')
+            |> Array.fold (fun (full: string list, line: string) word ->
+                let longer = if line = "" then word else line + " " + word
+                if line = "" || Ui.textWidth ui size longer <= width then full, longer else line :: full, word) ([], "")
+        List.rev (last :: full) |> List.map (text ui size width)
+
+/// Text that goes on in the next line where the width ends.
+module Paragraph =
+    let view (ui: Ui<'m>) (size: float32) (color: Color) (width: float32) (s: string) : Scene =
+        let line = size * 1.4f
+        Semantic(Semantics.create "" Role.StaticText s,
+                 Group(Fit.lines ui size width s |> List.mapi (fun i t -> shift 0.0f (float32 i * line) (Text(t, Ui.textStyle ui size color)))))
+
+/// What has just happened, said over the page until it is tapped away: dark for what went well, the colour of danger for what did not.
+module Toast =
+    let view (ui: Ui<'m>) (id: string) (width: float32) (failed: bool) (message: string) (onClose: unit -> unit) : Scene =
+        let th = ui.Theme
+        let size = th.FontSize
+        let lines = Fit.lines ui size (width - 2.0f * th.PadX) message
+        let height = max th.Target (float32 lines.Length * size * 1.4f + 2.0f * th.Gap)
+        let top = (height - float32 lines.Length * size * 1.4f) * 0.5f + size * 0.1f
+        let face =
+            Group ([ rectangle { bounds 0.0f 0.0f width height; radius th.Radius; fill (if failed then th.Danger else th.Text) } ]
+                   @ (lines |> List.mapi (fun i t -> shift th.PadX (top + float32 i * size * 1.4f) (Text(t, Ui.textStyle ui size (if failed then th.OnAccent else th.Surface)))))
+                   @ [ Ui.focusRing ui id width height th.Radius ])
+        let act (a: SemanticAction) = match a with SemanticAction.Activate -> onClose () | _ -> ()
+        Ui.semantic ui id Role.Button message (fun s -> s) act (Ui.interactive ui id onClose face)
+
 /// A panel as wide as it is told, around what it holds.
 module Surface =
     let view (ui: Ui<'m>) (width: float32) (body: Scene) : Scene =

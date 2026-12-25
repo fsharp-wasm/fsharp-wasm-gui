@@ -827,6 +827,12 @@ let thumbTests () =
     n.Act SemanticAction.Activate
     check "card: Activate is a tap" (List.ofSeq tapped = [ "card" ])
     check "fit: a short text is left as it is, a long one is cut with a sign that it was" (Fit.text ui 16.0f 300.0f "Oil" = "Oil" && (let s = Fit.text ui 16.0f 80.0f "Cooking oil 5 litres" in s.EndsWith "…" && Ui.textWidth ui 16.0f s <= 80.0f))
+    let wrapped = Fit.lines ui 16.0f 120.0f "not enough of CEMENT-50 in the Lusaka depot"
+    check "lines: broken at spaces, each within the width, nothing lost" (wrapped.Length > 1 && wrapped |> List.forall (fun l -> Ui.textWidth ui 16.0f l <= 120.0f) && String.concat " " wrapped = "not enough of CEMENT-50 in the Lusaka depot")
+    let closed = ref 0
+    let toast = Toast.view ui "toast" 300.0f true "not enough of CEMENT-50 in the Lusaka depot" (fun () -> closed.Value <- closed.Value + 1)
+    (find "toast" toast).Act SemanticAction.Activate
+    check "toast: says it all, in lines, and a tap closes it" ((find "toast" toast).Name = "not enough of CEMENT-50 in the Lusaka depot" && closed.Value = 1 && (snd (Ui.normalize ui toast)).X = 300.0f)
     let chosen = ref -1
     let choice = Choice.view ui "pay" "Payment" 200.0f [ "Cash"; "Mobile money"; "On credit" ] 1 (fun i -> chosen.Value <- i)
     check "choice: the options in sight, the chosen one marked" ((find "pay/1" choice).Selected && not (find "pay/0" choice).Selected && (find "pay" choice).Role = Role.ListBox)
