@@ -5,7 +5,8 @@ open System.Collections.Generic
 open FSharp.Math
 open FSharp.Graphics.Core
 open FSharp.Wasm.Edit
-open FSharp.Wasm.Markdown
+open FSharp.Wasm.Graph
+open FSharp.Wasm.Info
 
 /// What colour a piece of a page has; the theme says which when it is drawn.
 [<RequireQualifiedAccess>]
@@ -42,21 +43,33 @@ type Decoration =
     /// A task box, and the source line that holds it.
     | CheckMark of Rect * checked': bool * line: int
 
+/// Text of one look as the page breaks it into rows; `Line` -1: it has no place in a source.
+type private Piece =
+    { Text: string
+      Bold: bool
+      Italic: bool
+      Code: bool
+      Strike: bool
+      Link: bool
+      Line: int
+      Col: int }
+
 /// A top-level block as it was set, from its own top and its first source line.
 type private Laid = { Fragments: Fragment[]; Decorations: Decoration[]; Height: float32 }
 
-/// A Markdown document set at a width: fragments of text that know their place in the source, and decorations.  Set once and drawn by the rows that are seen; a press on the page is a place in the
-/// source, and a passage of the source is rectangles on the page.
+/// A document of the information graph (`Element`: Markdown, or whatever else is read into elements) set at a width: fragments of text that know their place in the source, and decorations.  Set
+/// once and drawn by the rows that are seen; a press on the page is a place in the source, and a passage of the source is rectangles on the page.
 ///
-/// Setting is kept block by block: after a change, only the blocks that read differently are set again, and the others are moved to where they now stand.
-type MarkdownPage(text: ITextEngine) =
+/// Setting is kept block by block: after a change, only the blocks whose source reads differently are set again, and the others are moved to where they now stand.  A document without a source
+/// (made in code, or read from a file that has no lines) is set whole.
+type DocumentPage(text: ITextEngine) =
     let metrics = TextMetrics text
     let fragments = ResizeArray<Fragment>()
     let decorations = ResizeArray<Decoration>()
     let mutable sorted : Fragment[] = [||]
     // the blocks of the document as set, by the source they were set from
     let mutable kept = Dictionary<string, Laid>()
-    let mutable nodes : Node list = []
+    let mutable current : Element = Element.leaf Kind.Doc []
     let mutable source : string[] = [||]
     let mutable width = 0.0f
     let mutable size = 0.0f
@@ -66,8 +79,23 @@ type MarkdownPage(text: ITextEngine) =
 
     let rowHeight (px: float32) : float32 = Scalar.floor (px * 1.6f)
 
-    /// Words and spaces of the runs from `(x0, y0)` within `w`; returns the y under the last row.
-    let flow (runs: Run list) (x0: float32) (y0: float32) (w: float32) (px: float32) (bold: bool) (mono: bool) (ink: Ink) : float32 =
+    /// The line and column an element was read at; line -1 when it was read nowhere.
+    let placeOf (e: Element) : int * int =
+        match e.Origin with
+        | ValueSome o -> o.Line, o.Col
+        | ValueNone -> -1, 0
+
+    /// What stands in a paragraph, a heading or a cell, as pieces to set; a soft line end is a space, a hard one "\n".
+    let pieces (kids: Element list) : Piece list =
+        kids
+        |> List.map (fun e ->
+            let line, col = placeOf e
+            let words = if e.Kind = Kind.Break then (if Element.flag "hard" e then "\n" else " ") else Element.str "text" e
+            { Text = words; Bold = Element.flag "bold" e; Italic = Element.flag "italic" e; Code = Element.flag "code" e; Strike = Element.flag "strike" e
+              Link = Element.str "link" e <> ""; Line = line; Col = col })
+
+    /// Words and spaces of the pieces from `(x0, y0)` within `w`; returns the y under the last row.
+    let flow (runs: Piece list) (x0: float32) (y0: float32) (w: float32) (px: float32) (bold: bool) (mono: bool) (ink: Ink) : float32 =
         let lh = rowHeight px
         let mutable x = x0
         let mutable y = y0
@@ -77,9 +105,8 @@ type MarkdownPage(text: ITextEngine) =
         for run in runs do
             if run.Text = "\n" then newline ()
             else
-                let st = run.Style
-                let font = Face.make (bold || st.Bold) st.Italic (mono || st.Code)
-                let ink = if st.Link <> "" then Ink.Link elif st.Code then Ink.Code elif st.Bold then Ink.Strong else ink
+                let font = Face.make (bold || run.Bold) run.Italic (mono || run.Code)
+                let ink = if run.Link then Ink.Link elif run.Code then Ink.Code elif run.Bold then Ink.Strong else ink
                 let s = run.Text
                 let emit (from: int) (upTo: int) =
                     let piece = s.Substring(from, upTo - from)
@@ -89,11 +116,11 @@ type MarkdownPage(text: ITextEngine) =
                     // the words of one run on one row are one piece of text
                     if last >= 0
                        && fragments.[last].Y = y && fragments.[last].Line = run.Line && fragments.[last].Font = font && fragments.[last].Size = px && fragments.[last].Ink = ink
-                       && fragments.[last].Col + fragments.[last].Text.Length = col && fragments.[last].Strike = st.Strike && fragments.[last].Underline = (st.Link <> "") then
+                       && fragments.[last].Col + fragments.[last].Text.Length = col && fragments.[last].Strike = run.Strike && fragments.[last].Underline = run.Link then
                         fragments.[last] <- { fragments.[last] with Text = fragments.[last].Text + piece }
                     else
                         fragments.Add
-                            { X = x; Y = y; H = lh; Text = piece; Font = font; Size = px; Ink = ink; Strike = st.Strike; Underline = st.Link <> ""; Line = run.Line; Col = col }
+                            { X = x; Y = y; H = lh; Text = piece; Font = font; Size = px; Ink = ink; Strike = run.Strike; Underline = run.Link; Line = run.Line; Col = col }
                     x <- x + pw
                 let mutable i = 0
                 while i < s.Length do
@@ -118,38 +145,45 @@ type MarkdownPage(text: ITextEngine) =
                     i <- j
         y + lh
 
-    let plainRun (line: int) (col: int) (s: string) : Run = { Text = s; Style = Style.plain; Line = line; Col = col }
+    let plain (line: int) (col: int) (s: string) : Piece = { Text = s; Bold = false; Italic = false; Code = false; Strike = false; Link = false; Line = line; Col = col }
 
     /// Lines as they are, in the monospace face on a panel.
-    let pre (lines: string list) (firstLine: int) (x: float32) (y: float32) (w: float32) (px: float32) (ink: Ink) : float32 =
+    let pre (leaves: Element list) (x: float32) (y: float32) (w: float32) (px: float32) (ink: Ink) : float32 =
+        let lines, firstLine =
+            match leaves with
+            | [] -> [||], 0
+            | leaf :: _ -> (Element.str "text" leaf).Split('\n'), fst (placeOf leaf)
         let top = y
         let mutable at = y + 8.0f
         let mutable line = firstLine
         for s in lines do
-            let col = if line < source.Length then max 0 (source.[line].Length - s.Length) else 0
-            at <- flow [ plainRun line col s ] (x + 10.0f) at (w - 20.0f) (px - 1.0f) false true ink
-            line <- line + 1
+            let col = if line >= 0 && line < source.Length then max 0 (source.[line].Length - s.Length) else 0
+            at <- flow [ plain line col s ] (x + 10.0f) at (w - 20.0f) (px - 1.0f) false true ink
+            if line >= 0 then line <- line + 1
         decorations.Add(Panel(Rect.create x top w (at + 8.0f - top)))
         at + 8.0f
 
-    let naturalWidth (runs: Run list) (px: float32) (bold: bool) : float32 =
+    let naturalWidth (runs: Piece list) (px: float32) (bold: bool) : float32 =
         runs |> List.sumBy (fun r ->
-            let font = Face.make (bold || r.Style.Bold) r.Style.Italic r.Style.Code
+            let font = Face.make (bold || r.Bold) r.Italic r.Code
             (metrics.Offsets(r.Text, font, px)).[r.Text.Length])
 
-    let table (header: Run list list) (rows: Run list list list) (x: float32) (y: float32) (w: float32) (px: float32) (ink: Ink) : float32 =
-        let columns = header.Length
-        if columns = 0 then y
-        else
+    /// The first row is the header.
+    let table (all: Element list) (x: float32) (y: float32) (w: float32) (px: float32) (ink: Ink) : float32 =
+        match all |> List.map (fun r -> r.Kids |> List.map (fun cell -> pieces cell.Kids)) with
+        | [] -> y
+        | [] :: _ -> y
+        | header :: rows ->
+            let columns = header.Length
             let natural : float32[] = Array.create columns 24.0f
-            let measure (bold: bool) (row: Run list list) =
+            let measure (bold: bool) (row: Piece list list) =
                 row |> List.iteri (fun i cell -> if i < columns then natural.[i] <- max natural.[i] (naturalWidth cell px bold + 16.0f))
             measure true header
             rows |> List.iter (measure false)
             let total = Array.sum natural
             let widths = if total <= w then natural else natural |> Array.map (fun n -> max 40.0f (n * w / total))
             let tableW = Array.sum widths
-            let row (bold: bool) (cells: Run list list) (top: float32) : float32 =
+            let row (bold: bool) (cells: Piece list list) (top: float32) : float32 =
                 let mutable left = x
                 let mutable bottom = top + rowHeight px + 8.0f
                 cells |> List.iteri (fun i cell ->
@@ -160,7 +194,7 @@ type MarkdownPage(text: ITextEngine) =
                 bottom
             rows |> List.fold (fun top cells -> row false cells top) (row true header y)
 
-    let rec blocks (list: Node list) (x: float32) (y: float32) (w: float32) (ink: Ink) : float32 =
+    let rec blocks (list: Element list) (x: float32) (y: float32) (w: float32) (ink: Ink) : float32 =
         let mutable at = y
         let mutable first = true
         for node in list do
@@ -169,40 +203,45 @@ type MarkdownPage(text: ITextEngine) =
             first <- false
         at
 
-    and block (node: Node) (x: float32) (y: float32) (w: float32) (ink: Ink) (first: bool) : float32 =
-        match node.Block with
-        | Heading(level, runs) ->
+    and block (node: Element) (x: float32) (y: float32) (w: float32) (ink: Ink) (first: bool) : float32 =
+        match node.Kind with
+        | Kind.Heading ->
+            let level = Element.int "level" 1 node
             let px = Scalar.floor (size * [| 1.9f; 1.55f; 1.3f; 1.15f; 1.0f; 0.95f |].[max 0 (min 5 (level - 1))])
             let top = if first then y else y + size * 0.6f
-            let bottom = flow runs x top w px true false Ink.Strong
+            let bottom = flow (pieces node.Kids) x top w px true false Ink.Strong
             if level <= 2 then
                 decorations.Add(Stroke(Rect.create x (bottom + 2.0f) w 1.0f))
                 bottom + 3.0f
             else bottom
-        | Paragraph runs -> flow runs x y w size false false ink
-        | Block.Code(_, lines, firstLine) -> pre lines firstLine x y w size Ink.Code
-        | FrontMatter lines -> pre lines (node.First + 1) x y w size Ink.Muted
-        | Quote children ->
-            let bottom = blocks children (x + 16.0f) y (w - 16.0f) Ink.Muted
+        | Kind.Paragraph -> flow (pieces node.Kids) x y w size false false ink
+        | Kind.Code -> pre node.Kids x y w size Ink.Code
+        | Kind.FrontMatter -> pre node.Kids x y w size Ink.Muted
+        | Kind.Quote ->
+            let bottom = blocks node.Kids (x + 16.0f) y (w - 16.0f) Ink.Muted
             decorations.Add(Bar(Rect.create (x + 2.0f) y 4.0f (bottom - y)))
             bottom
-        | Block.List(start, items) ->
+        | Kind.List ->
+            let start = Element.prop "start" node
             let mutable at = y
-            items |> List.iteri (fun i item ->
+            node.Kids |> List.iteri (fun i item ->
                 if i > 0 then at <- at + size * 0.2f
                 let lh = rowHeight size
-                match item.Task with
-                | Some done' -> decorations.Add(CheckMark(Rect.create (x + 4.0f) (at + (lh - 14.0f) * 0.5f) 14.0f 14.0f, done', item.Line))
-                | None ->
-                    let marker = match start with Some n -> string (n + i) + "." | None -> "•"
+                match Element.prop "task" item with
+                | Bool done' -> decorations.Add(CheckMark(Rect.create (x + 4.0f) (at + (lh - 14.0f) * 0.5f) 14.0f 14.0f, done', fst (placeOf item)))
+                | _ ->
+                    let marker = match start with Num n -> string (int n + i) + "." | _ -> "•"
                     fragments.Add
                         { X = x + 4.0f; Y = at; H = lh; Text = marker; Font = FontId 0UL; Size = size; Ink = Ink.Muted; Strike = false; Underline = false; Line = -1; Col = 0 }
-                at <- if item.Children.IsEmpty then at + lh else blocks item.Children (x + 28.0f) at (w - 28.0f) ink)
+                at <- if item.Kids.IsEmpty then at + lh else blocks item.Kids (x + 28.0f) at (w - 28.0f) ink)
             at
-        | Table(_, header, rows) -> table header rows x y w size ink
-        | Rule ->
+        | Kind.Table -> table node.Kids x y w size ink
+        | Kind.Rule ->
             decorations.Add(Stroke(Rect.create x (y + 6.0f) w 2.0f))
             y + 14.0f
+        | Kind.Text | Kind.Break -> flow (pieces [ node ]) x y w size false false ink
+        // a kind of an application's own: what it holds
+        | _ -> blocks node.Kids x y w ink
 
     let moveRect (dy: float32) (r: Rect) = Rect.create r.X (r.Y + dy) r.W r.H
     let move (dy: float32) (lines: int) (f: Fragment) = { f with Y = f.Y + dy; Line = (if f.Line < 0 then f.Line else f.Line + lines) }
@@ -211,39 +250,44 @@ type MarkdownPage(text: ITextEngine) =
         | Panel r -> Panel(moveRect dy r)
         | Bar r -> Bar(moveRect dy r)
         | Stroke r -> Stroke(moveRect dy r)
-        | CheckMark(r, on, line) -> CheckMark(moveRect dy r, on, line + lines)
+        | CheckMark(r, on, line) -> CheckMark(moveRect dy r, on, (if line < 0 then line else line + lines))
 
-    /// Set one block at the top of the page; its pieces are taken off again and kept relative to it.
-    let lay (node: Node) (first: bool) : Laid =
+    /// Set one block at the top of the page; its pieces are taken off again and kept relative to its first source line `from`.
+    let lay (node: Element) (from: int) (first: bool) : Laid =
         let f0 = fragments.Count
         let d0 = decorations.Count
         let bottom = block node 0.0f 0.0f width Ink.Body first
-        let own = Array.init (fragments.Count - f0) (fun i -> move 0.0f -node.First fragments.[f0 + i])
-        let drawn = Array.init (decorations.Count - d0) (fun i -> moveDecoration 0.0f -node.First decorations.[d0 + i])
+        let own = Array.init (fragments.Count - f0) (fun i -> move 0.0f -from fragments.[f0 + i])
+        let drawn = Array.init (decorations.Count - d0) (fun i -> moveDecoration 0.0f -from decorations.[d0 + i])
         fragments.RemoveRange(f0, fragments.Count - f0)
         decorations.RemoveRange(d0, decorations.Count - d0)
         // in reading order: blocks do not overlap, so the page is in order when each of them is
         { Fragments = own |> Array.sortBy (fun f -> struct (f.Y, f.X)); Decorations = drawn; Height = bottom }
 
     /// Set the blocks one under the other, each from what was kept when its source reads the same.
-    let assemble (document: Node list) =
+    let assemble (document: Element list) =
         let next = Dictionary<string, Laid>()
         let mutable at = 0.0f
         let mutable first = true
         for node in document do
             if not first then at <- at + size * 0.7f
-            // the first block of a page has no space above a heading
-            let key = (if first then "^" else "") + String.Join("\n", Array.sub source node.First (node.Last - node.First + 1))
-            let laid =
-                match kept.TryGetValue key with
-                | true, found -> found
-                | _ ->
-                    match next.TryGetValue key with
-                    | true, found -> found
-                    | _ -> lay node first
-            next.[key] <- laid
-            for f in laid.Fragments do fragments.Add(move at node.First f)
-            for d in laid.Decorations do decorations.Add(moveDecoration at node.First d)
+            let from, laid =
+                match node.Origin with
+                | ValueSome o when o.Last < source.Length ->
+                    // the first block of a page has no space above a heading
+                    let key = (if first then "^" else "") + String.Join("\n", Array.sub source o.Line (o.Last - o.Line + 1))
+                    let laid =
+                        match kept.TryGetValue key with
+                        | true, found -> found
+                        | _ ->
+                            match next.TryGetValue key with
+                            | true, found -> found
+                            | _ -> lay node o.Line first
+                    next.[key] <- laid
+                    o.Line, laid
+                | _ -> 0, lay node 0 first
+            for f in laid.Fragments do fragments.Add(move at from f)
+            for d in laid.Decorations do decorations.Add(moveDecoration at from d)
             at <- at + laid.Height
             first <- false
         kept <- next
@@ -255,18 +299,18 @@ type MarkdownPage(text: ITextEngine) =
     member _.Decorations = decorations
     member _.RowHeight : float32 = rowHeight size
 
-    /// Set the document at a width; the same document, width and size cost nothing.
-    member _.Arrange(document: Node list, lines: string[], w: float32, px: float32) =
-        if not (obj.ReferenceEquals(document, nodes) && obj.ReferenceEquals(lines, source) && w = width && px = size) then
+    /// Set the document at a width; the same document, width and size cost nothing.  `lines` is the source the elements were read from, empty when there is none.
+    member _.Arrange(document: Element, lines: string[], w: float32, px: float32) =
+        if not (obj.ReferenceEquals(document, current) && obj.ReferenceEquals(lines, source) && w = width && px = size) then
             if metrics.Count > 20000 then metrics.Clear()
             if w <> width || px <> size then kept.Clear()
-            nodes <- document
+            current <- document
             source <- lines
             width <- w
             size <- px
             fragments.Clear()
             decorations.Clear()
-            assemble document
+            assemble (if document.Kind = Kind.Doc then document.Kids else [ document ])
 
     /// The x of unit `i` of a fragment from the fragment's start.
     member _.Offsets(f: Fragment) : float32[] = offsets f

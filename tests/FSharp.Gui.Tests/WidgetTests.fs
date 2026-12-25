@@ -1268,14 +1268,16 @@ let splitTests () =
     check "split: the arrows walk it" (abs (ratio.Value - 0.48f) < 1e-4f)
 
 // ── markdown: the page that knows its source, and the colours of the source ─
+let private elements = FSharp.Wasm.Info.MarkdownElement.ofNodes
+
 let markdownTests () =
     reset ()
     let source =
         [| "# Title of the plan"; ""; "Hello **bold** world, and a line that is long enough to be wrapped more than once."; "";
            "- [ ] first task"; "- a `code` item with a [link](http://x.y)"; ""; "```fs"; "let x = 1"; "```"; ""; "> quoted"; ""; "| a | b |"; "| - | - |"; "| c | d |" |]
     let nodes' = Parser.parseLines source
-    let page = MarkdownPage(TextEngine.approximate)
-    page.Arrange(nodes', source, 160.0f, 10.0f)
+    let page = DocumentPage(TextEngine.approximate)
+    page.Arrange(elements nodes', source, 160.0f, 10.0f)
     let texts = page.Fragments |> Array.filter (fun f -> f.Line >= 0)
     let wrong = texts |> Array.filter (fun f -> f.Col + f.Text.Length > source.[f.Line].Length || source.[f.Line].Substring(f.Col, f.Text.Length) <> f.Text)
     check ("every piece of the page is its source text: " + (wrong |> Array.map (fun f -> f.Text) |> String.concat "|")) (wrong.Length = 0 && texts.Length > 10)
@@ -1299,8 +1301,8 @@ let markdownTests () =
     let ticked = ResizeArray<int>()
     let ui = mkUi ()
     let scene =
-        MarkdownView.view ui "md" "Preview"
-            { MarkdownView.make page nodes' source with
+        DocumentView.view ui "md" "Preview"
+            { DocumentView.make page (elements nodes') source with
                 Width = 200.0f; Height = 400.0f; Size = 10.0f; OnPlace = (fun p e -> placed.Add((p, e))); OnTask = ticked.Add }
     check "preview: a named region" ((find "md" scene).Role = Role.Region)
     let box = page.Decorations |> Seq.pick (fun d -> match d with CheckMark(r, _, _) -> Some r | _ -> None)
@@ -1324,14 +1326,14 @@ let markdownResetTests () =
           "the first block gone", doc.[2..]
           "a block twice", Array.concat [ doc; [| "" |]; doc ]
           "back", doc ]
-    let kept = MarkdownPage(TextEngine.approximate)
-    let set (page: MarkdownPage) (lines: string[]) (w: float32) =
-        page.Arrange(Parser.parseLines lines, lines, w, 10.0f)
+    let kept = DocumentPage(TextEngine.approximate)
+    let set (page: DocumentPage) (lines: string[]) (w: float32) =
+        page.Arrange(elements (Parser.parseLines lines), lines, w, 10.0f)
         page.Height, List.ofArray page.Fragments, List.ofSeq page.Decorations
     set kept doc 160.0f |> ignore
     for name, lines in edits do
-        check ("set again, " + name) (set kept lines 160.0f = set (MarkdownPage(TextEngine.approximate)) lines 160.0f)
-    check "set again at another width" (set kept doc 90.0f = set (MarkdownPage(TextEngine.approximate)) doc 90.0f)
+        check ("set again, " + name) (set kept lines 160.0f = set (DocumentPage(TextEngine.approximate)) lines 160.0f)
+    check "set again at another width" (set kept doc 90.0f = set (DocumentPage(TextEngine.approximate)) doc 90.0f)
 
 let suites : Test list =
     [ testList "Widgets"

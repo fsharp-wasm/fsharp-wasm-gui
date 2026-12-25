@@ -16,7 +16,9 @@
   <ItemGroup>
     <ProjectReference Include="../../src/FSharp.Gui/FSharp.Gui.fsproj" />
     <ProjectReference Include="../../src/FSharp.Gui.Charts/FSharp.Gui.Charts.fsproj" />
+    <ProjectReference Include="../../src/FSharp.Gui.Document/FSharp.Gui.Document.fsproj" />
     <ProjectReference Include="../../src/FSharp.Gui.Markdown/FSharp.Gui.Markdown.fsproj" />
+    <ProjectReference Include="$(FSharpWasmCoreRoot)/FSharp.Wasm.Info.Markdown/FSharp.Wasm.Info.Markdown.fsproj" />
     <ProjectReference Include="../../src/FSharp.Gui.Brand/FSharp.Gui.Brand.fsproj" />
     <ProjectReference Include="../../lib/wasmecto/src/Wasmecto.fsproj" />
   </ItemGroup>
