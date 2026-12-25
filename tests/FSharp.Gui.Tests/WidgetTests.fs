@@ -1086,6 +1086,17 @@ let chartTests () =
     check "charts: and when it leaves" (heard.Value = None)
     check "charts: the pointer over a mark lights it and shows its card" (countNodes (view [] (Some(Vec2.create 120.0f 200.0f))) > countNodes chart || countNodes (view [] (Some(Vec2.create 60.0f 100.0f))) > countNodes chart)
     check "charts: a series that is switched off is not drawn" (countNodes (view [ "Team" ] None) < countNodes chart)
+    // any figure: a mark that is tied to data can be pressed
+    let tile = { Mark.make "tile" RectMark [| 20.0f; 20.0f; 100.0f; 60.0f |] Theme.dark.Indicator with Ties = [| "Rent" |]; Tip = { Title = "Rent"; Name = "Rent"; Value = "1" } }
+    let figure =
+        Figure.make (fun view ->
+            let plan = Plot.plan view (Plot.create |> Plot.title "Costs")
+            { plan with Pick = Nearest; Target = { plan.Target with Marks = [| tile |] } })
+    let chosen = ResizeArray<string>()
+    let shown selected = Chart.figureWith dark [] selected None ignore ignore (fun names -> chosen.AddRange names) figure 400.0f 240.0f
+    d.Handle(shown [], PointerDown(Vec2.create 60.0f 40.0f, 0)) |> ignore
+    d.Handle(shown [], PointerDown(Vec2.create 300.0f 200.0f, 0)) |> ignore
+    check "charts: a press on a mark of a figure tells its names, a press beside it nothing" (List.ofSeq chosen = [ "Rent" ])
 
 let propertiesTests () =
     let ui = mkUi ()

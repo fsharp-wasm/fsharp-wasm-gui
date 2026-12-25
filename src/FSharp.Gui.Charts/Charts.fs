@@ -18,15 +18,26 @@ module ChartTheme =
           Palette = [| th.Indicator; th.Success; amber; hex 0xA78BFA; hex 0xEC4899; hex 0x06B6D4 |]
           Up = th.Success; Down = th.Danger; Tip = th.SurfaceRaised; TextPx = th.FontSize - 2.0f }
 
-/// A chart as a part of a page.
+/// A chart or any other figure as a part of a page.  It keeps nothing of its own: what is switched off, what is selected and where the pointer is are the application's, as for every widget.
 module Chart =
+
+    /// The figure laid out for a box of `w` by `h`, and its scene with the pointer's card.
+    let private laid (colors: FSharp.Graphics.Charts.Theme) (hidden: string list) (selected: string list) (pointer: Vec2 option) (figure: Figure) (w: float32) (h: float32) =
+        let plan = figure.Layout { View.make w h colors with Hidden = List.toArray hidden; Selected = List.toArray selected }
+        plan, Plot.scene plan plan.Target pointer
 
     /// The chart of `spec` in a box of `w` by `h`, in the colours of the page's theme.  `hidden` are the names of the series that are switched off; the pointer is where it is over the chart (local to it:
     /// keep it in the model, and it lights what is under it and shows its card); `onPointer` hears it move and leave, `onToggle` the name of a legend item that was pressed.
     let viewWith (colors: FSharp.Graphics.Charts.Theme) (hidden: string list) (pointer: Vec2 option) (onPointer: Vec2 option -> unit) (onToggle: string -> unit) (spec: Spec) (w: float32) (h: float32) : Scene =
-        let plan = Plot.plan { View.make w h colors with Hidden = List.toArray hidden } spec
-        Plot.interactive plan onPointer onToggle (Plot.scene plan plan.Target pointer)
+        let plan, scene = laid colors hidden [] pointer (Figure.ofSpec spec) w h
+        Plot.interactive plan onPointer onToggle scene
 
     /// `viewWith` in the colours of the page's theme (a chart on a panel wants another ground: give `viewWith` the colours).
     let view (ui: Ui<'m>) (hidden: string list) (pointer: Vec2 option) (onPointer: Vec2 option -> unit) (onToggle: string -> unit) (spec: Spec) (w: float32) (h: float32) : Scene =
         viewWith (ChartTheme.ofTheme ui.Theme) hidden pointer onPointer onToggle spec w h
+
+    /// A figure (of Plot, or of FSharp.Graphics.Figures: networks, flows, hierarchies, maps) as `viewWith` draws a chart, with its marks to be pressed: `onSelect` hears the names of the data a mark
+    /// is about, and the marks of `selected` stay lit.
+    let figureWith (colors: FSharp.Graphics.Charts.Theme) (hidden: string list) (selected: string list) (pointer: Vec2 option) (onPointer: Vec2 option -> unit) (onToggle: string -> unit) (onSelect: string[] -> unit) (figure: Figure) (w: float32) (h: float32) : Scene =
+        let plan, scene = laid colors hidden selected pointer figure w h
+        scene |> Plot.selecting plan (fun () -> plan.Target) onSelect |> Plot.interactive plan onPointer onToggle
