@@ -14,12 +14,15 @@ CORE="${FSHARP_WASM_CORE_DIR:-$ROOT/lib/fsharp-wasm-core}"
 GFX="${FSHARP_GRAPHICS_DIR:-$ROOT/lib/graphics}"
 FEED="$ROOT/dist/layer-feed"
 rm -rf "$OUT" "$FEED"; mkdir -p "$OUT" "$FEED"
-export FSHARP_WASM_CORE_DIR="$CORE"   # the graphics layer packs against the same checkout of the core, not one of its own
-for layer in "$CORE" "$GFX"; do
-  bash "$layer/build/pack.sh" "$VERSION" > /dev/null
-  cp "$layer"/dist/nupkg/*.nupkg "$FEED/"
-done
-export RestoreAdditionalProjectSources="$FEED"
+# A caller that has made the packages of the layers already (tools/fw/feed.sh of the core) names their feed in RestoreAdditionalProjectSources and they are not made again.
+if [[ -z "${RestoreAdditionalProjectSources:-}" ]]; then
+  export FSHARP_WASM_CORE_DIR="$CORE"   # the graphics layer packs against the same checkout of the core, not one of its own
+  for layer in "$CORE" "$GFX"; do
+    bash "$layer/build/pack.sh" "$VERSION" > /dev/null
+    cp "$layer"/dist/nupkg/*.nupkg "$FEED/"
+  done
+  export RestoreAdditionalProjectSources="$FEED"
+fi
 for proj in $(grep -l '<IsPackable>true' "$ROOT"/src/*/*.fsproj | sort); do
   dotnet pack "$proj" -c Release -p:Version="$VERSION" -o "$OUT" --nologo -v q
 done
