@@ -24,6 +24,7 @@
     <Compile Include="Grid.fs" />
     <Compile Include="Commands.fs" />
     <Compile Include="Shell.fs" />
+    <Compile Include="Touch.fs" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="$(FSharpGraphicsRoot)/src/FSharp.Math/FSharp.Math.fsproj" />

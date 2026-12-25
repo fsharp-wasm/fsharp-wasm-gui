@@ -15,6 +15,7 @@
   <ItemGroup>
     <ProjectReference Include="../../src/FSharp.Gui/FSharp.Gui.fsproj" />
     <ProjectReference Include="../../src/FSharp.Gui.Charts/FSharp.Gui.Charts.fsproj" />
+    <ProjectReference Include="../../src/FSharp.Gui.Brand/FSharp.Gui.Brand.fsproj" />
     <ProjectReference Include="../../lib/wasmecto/src/Wasmecto.fsproj" />
   </ItemGroup>
 </Project>
