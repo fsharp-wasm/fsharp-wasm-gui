@@ -86,3 +86,25 @@ module Toolbar =
                 | Item t -> shift x 0.0f (toolScene t)
                 | Separator -> rectangle { bounds (x + (separatorWidth - 1.0f) * 0.5f) (side * 0.2f) 1.0f (side * 0.6f); fill th.Border })
         Semantic(Semantics.create id Role.Toolbar name, Group drawn)
+
+    /// The tooltip of the tool the pointer is on: its name and, after it, what `hint` says of it (the key that does it).  In the coordinates of the toolbar, below it, and held left of `right`: an
+    /// application draws it above its page, so that nothing clips it.
+    let tooltip (ui: Ui<'m>) (id: string) (right: float32) (hint: string -> string) (entries: Entry list) : Scene =
+        let th = ui.Theme
+        let px = th.FontSize - 2.0f
+        layout ui entries
+        |> List.tryPick (fun (e, x, _) ->
+            match e with
+            | Item t when Ui.isHover ui (id + "/" + t.Id) -> Some(t, x)
+            | _ -> None)
+        |> Option.map (fun (t, x) ->
+            let keys = hint t.Id
+            let name = Ui.textWidth ui px t.Label
+            let gap = if keys = "" then 0.0f else 14.0f
+            let w = name + gap + (if keys = "" then 0.0f else Ui.textWidth ui px keys) + 20.0f
+            let h = px * 1.2f + 12.0f
+            Scene.translate (Scalar.max' 0.0f (min x (right - w))) (toolSize ui + 6.0f)
+                (Group [ rectangle { bounds 0.0f 0.0f w h; radius th.Radius; fill th.SurfaceRaised; stroke th.Border 1.0f; shadow 0 6 16 (rgba 0 0 0 120) }
+                         Scene.translate 10.0f 6.0f (Text(t.Label, Ui.textStyle ui px th.Text))
+                         Scene.translate (10.0f + name + gap) 6.0f (Text(keys, Ui.textStyle ui px th.TextMuted)) ]))
+        |> Option.defaultValue Empty

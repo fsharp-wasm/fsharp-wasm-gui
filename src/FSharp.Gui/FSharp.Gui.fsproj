@@ -6,7 +6,7 @@
     <Optimize>true</Optimize>
     <NuGetAudit>false</NuGetAudit>
     <IsPackable>true</IsPackable>
-    <Description>The widgets of the platform, drawn by the scene graph: theme, controls, property widgets, tabs, a tree and a grid, with keyboard and accessibility semantics. Runs under .NET and as WebAssembly GC.</Description>
+    <Description>The widgets of the platform, drawn by the scene graph: theme, controls, property widgets, tabs, a tree, a grid, a board, a timeline, a record form, KPI tiles, a split pane and a code editor, with keyboard and accessibility semantics. Runs under .NET and as WebAssembly GC.</Description>
     <PackageTags>widgets;gui;accessibility;fsharp;webassembly;wasmgc</PackageTags>
   </PropertyGroup>
   <ItemGroup>
@@ -24,6 +24,16 @@
     <Compile Include="Grid.fs" />
     <Compile Include="Commands.fs" />
     <Compile Include="Shell.fs" />
+    <Compile Include="Tiles.fs" />
+    <Compile Include="Board.fs" />
+    <Compile Include="Week.fs" />
+    <Compile Include="Timeline.fs" />
+    <Compile Include="Form.fs" />
+    <Compile Include="SplitPane.fs" />
+    <Compile Include="Viewport.fs" />
+    <Compile Include="TextMetrics.fs" />
+    <Compile Include="TextFlow.fs" />
+    <Compile Include="CodeEditor.fs" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="$(FSharpGraphicsRoot)/src/FSharp.Math/FSharp.Math.fsproj" />
@@ -31,6 +41,8 @@
     <ProjectReference Include="$(FSharpGraphicsRoot)/src/FSharp.Graphics.Primitives/FSharp.Graphics.Primitives.fsproj" />
     <ProjectReference Include="$(FSharpGraphicsRoot)/src/FSharp.Graphics.Scene/FSharp.Graphics.Scene.fsproj" />
     <ProjectReference Include="$(FSharpGraphicsRoot)/src/FSharp.Graphics.SceneDsl/FSharp.Graphics.SceneDsl.fsproj" />
+    <ProjectReference Include="$(FSharpGraphicsRoot)/src/FSharp.Graphics.Interact/FSharp.Graphics.Interact.fsproj" />
+    <ProjectReference Include="$(FSharpWasmCoreRoot)/FSharp.Wasm.Data/FSharp.Wasm.Data.fsproj" />
     <ProjectReference Include="$(FSharpWasmCoreRoot)/FSharp.Wasm.Edit/FSharp.Wasm.Edit.fsproj" />
   </ItemGroup>
 </Project>

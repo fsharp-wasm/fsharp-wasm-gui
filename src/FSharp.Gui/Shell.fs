@@ -55,11 +55,16 @@ module Shell =
           Announce: string
           /// On a narrow window (see `compactBelow`) the navigation is a drawer that the menu button opens: whether it is open, and what opening and closing it does.
           DrawerOpen: bool
-          OnDrawer: bool -> unit }
+          OnDrawer: bool -> unit
+          /// Headings over groups of items: the id of the item a heading stands above, and what it says.  A collapsed navigation draws a line in its place.
+          Headings: (string * string) list
+          /// How far the navigation is scrolled, when its items are more than the window holds (`reveal` keeps one in view), and what the wheel over it asks for.
+          Scroll: float32
+          OnScroll: float32 -> unit }
 
     let make (title: string) (items: NavItem list) (selected: string) (onSelect: string -> unit) : Frame =
         { Title = title; Subtitle = ""; Brand = Empty; Header = []; Items = items; Selected = selected; OnSelect = onSelect
-          Collapsed = false; Banner = Empty; BannerHeight = 0.0f; Left = []; Right = []; Announce = ""; DrawerOpen = false; OnDrawer = ignore }
+          Collapsed = false; Banner = Empty; BannerHeight = 0.0f; Left = []; Right = []; Announce = ""; DrawerOpen = false; OnDrawer = ignore; Headings = []; Scroll = 0.0f; OnScroll = ignore }
 
     let headerHeight : float32 = 52.0f
     let statusHeight : float32 = 28.0f
@@ -86,12 +91,43 @@ module Shell =
             let nav = if f.Collapsed then navWidthCollapsed else navWidth
             Rect.create nav top (max 0.0f (window.X - nav)) (max 0.0f (window.Y - top - statusHeight))
 
-    /// Where the item `i` of the navigation is, in a wide window.
+    let headingHeight : float32 = 30.0f
+
+    let private headingOf (f: Frame) (item: NavItem) : string option =
+        f.Headings |> List.tryPick (fun (at, text) -> if at = item.Id then Some text else None)
+
+    /// Where each item starts in the navigation, and where the last one ends.
+    let private offsets (f: Frame) : float32 list * float32 =
+        let tops, bottom =
+            f.Items |> List.fold (fun (tops, y) item ->
+                let top = if (headingOf f item).IsSome then y + headingHeight else y
+                top :: tops, top + itemHeight) ([], 12.0f)
+        List.rev tops, bottom
+
+    /// How far a navigation of `height` can scroll.
+    let private maxScroll (f: Frame) (height: float32) : float32 = max 0.0f (snd (offsets f) + 12.0f - height)
+
+    let private navHeight (f: Frame) (window: Vec2) : float32 =
+        max 0.0f (window.Y - headerHeight - (if isCompact window then 0.0f else f.BannerHeight + statusHeight))
+
+    /// The scroll that has the item `id` in view (with its heading), by the least that does it.
+    let reveal (f: Frame) (window: Vec2) (id: string) : float32 =
+        let height = navHeight f window
+        let scroll = Scalar.clamp 0.0f (maxScroll f height) f.Scroll
+        match f.Items |> List.tryFindIndex (fun i -> i.Id = id) with
+        | None -> scroll
+        | Some i ->
+            let top = List.item i (fst (offsets f))
+            let above = if (headingOf f (List.item i f.Items)).IsSome then headingHeight else 0.0f
+            let wanted = min scroll (top - above - 12.0f)
+            Scalar.clamp 0.0f (maxScroll f height) (max wanted (top + itemHeight + 12.0f - height))
+
+    /// Where the item `i` of the navigation is, in a wide window (before it is scrolled).
     let itemRect (f: Frame) (i: int) : Rect =
         let w = if f.Collapsed then navWidthCollapsed else navWidth
-        Rect.create 0.0f (headerHeight + f.BannerHeight + 12.0f + float32 i * itemHeight) w itemHeight
+        Rect.create 0.0f (headerHeight + f.BannerHeight + List.item i (fst (offsets f))) w itemHeight
 
-    /// Where the item `i` is in the drawer of a compact window (the drawer starts at the top of the window and below its own header).
+    /// Where the item `i` is in the drawer of a compact window (the drawer starts at the top of the window and below its own header), without headings.
     let drawerItemRect (window: Vec2) (i: int) : Rect =
         Rect.create 0.0f (headerHeight + 12.0f + float32 i * itemHeight) (drawerWidth window) itemHeight
 
@@ -246,11 +282,35 @@ module Shell =
     let private navigation (ui: Ui<'m>) (id: string) (f: Frame) (w: float32) (height: float32) : Scene =
         let th = ui.Theme
         let ids = f.Items |> List.map (fun i -> i.Id)
-        let items = f.Items |> List.mapi (fun i item -> shift 0.0f (12.0f + float32 i * itemHeight) (navItem ui id f w ids i item))
-        Semantic(Semantics.create (id + "/nav") Role.TabList "Areas",
-                 Group [ rectangle { bounds 0.0f 0.0f w height; fill th.Surface }
-                         rectangle { bounds (w - 1.0f) 0.0f 1.0f height; fill th.Border }
-                         Group items ])
+        let tops = fst (offsets f)
+        let most = maxScroll f height
+        let scroll = Scalar.clamp 0.0f most f.Scroll
+        let px = th.FontSize - 3.0f
+        let items = List.mapi2 (fun i (item: NavItem) top -> shift 0.0f top (navItem ui id f w ids i item)) f.Items tops
+        let headings =
+            List.map2 (fun (item: NavItem) top ->
+                match headingOf f item with
+                | Some _ when f.Collapsed -> rectangle { bounds 16.0f (top - headingHeight * 0.5f) (w - 32.0f) 1.0f; fill th.Border }
+                | Some text ->
+                    shift 22.0f (top - headingHeight + textTop px headingHeight + 3.0f)
+                        (Semantic(Semantics.create "" (Role.Heading 2) text, Text(text.ToUpperInvariant(), Ui.textStyle ui px th.TextMuted)))
+                | None -> Empty) f.Items tops
+        let thumb =
+            if most <= 0.0f then Empty
+            else
+                let h = max 24.0f (height * height / (height + most))
+                rectangle { bounds (w - 5.0f) ((height - h) * (scroll / most)) 3.0f h; radius 1.5f; fill (Color.withAlpha 0.45f th.TextMuted) }
+        let body =
+            Group [ rectangle { bounds 0.0f 0.0f w height; fill th.Surface }
+                    Clip(Rect.create 0.0f 0.0f w height, shift 0.0f (-scroll) (Group (headings @ items)))
+                    thumb
+                    rectangle { bounds (w - 1.0f) 0.0f 1.0f height; fill th.Border } ]
+        let wheel =
+            Reactive((fun e ->
+                match e with
+                | Scroll d when most > 0.0f -> f.OnScroll (Scalar.clamp 0.0f most (scroll - d.Y * 36.0f)); true
+                | _ -> false), body)
+        Semantic(Semantics.create (id + "/nav") Role.TabList "Areas", wheel)
 
     let private status (ui: Ui<'m>) (id: string) (f: Frame) (width: float32) : Scene =
         let th = ui.Theme
@@ -278,12 +338,17 @@ module Shell =
             Ui.focusOn ui (id + "/menu")
         let inDrawer = { f with Collapsed = false; OnSelect = (fun target -> f.OnSelect target; close ()) }
         let chips = f.Left @ f.Right
-        let status = chips |> List.mapi (fun k c -> shift 16.0f (height - 16.0f - 24.0f - float32 (chips.Length - 1 - k) * 32.0f) (fst (pill ui c)))
+        // the chips have their own place below the navigation, which scrolls in what is left
+        let foot = if chips.IsEmpty then 0.0f else float32 chips.Length * 32.0f + 24.0f
+        let status = chips |> List.mapi (fun k c -> shift 16.0f (height - foot + 12.0f + float32 k * 32.0f) (fst (pill ui c)))
         let scrim = Ui.interactive ui (id + "/scrim") close (rectangle { bounds 0.0f 0.0f window.X height; fill (Color.rgba 0uy 0uy 0uy 150uy) })
         shift 0.0f headerHeight
             (Semantic(Semantics.create (id + "/drawer") Role.Region "Navigation",
                       Group [ scrim
-                              navigation ui id inDrawer w height
+                              navigation ui id inDrawer w (max 0.0f (height - foot))
+                              shift 0.0f (height - foot)
+                                  (Group [ rectangle { bounds 0.0f 0.0f w foot; fill th.Surface }
+                                           rectangle { bounds 0.0f 0.0f w 1.0f; fill th.Border } ])
                               Group status ]))
 
     /// The whole window: the page is clipped to its place and is a tab panel named after the item that is selected.  The page is laid out from its own origin: its width and height are the ones of `content`.
