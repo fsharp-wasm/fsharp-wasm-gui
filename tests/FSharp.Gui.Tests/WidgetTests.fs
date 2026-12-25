@@ -1107,6 +1107,22 @@ let gridTests () =
     finger (under Grid.start) (at 20.0f (cellY 0)) [ at 20.0f (cellY 0 - 60.0f) ]
     check "grid: a drag that began on a total does not" (log.Value = "")
 
+    // where the platform says what points, that decides, not the theme: a finger on a wide page scrolls, a mouse under a touch theme selects
+    reset ()
+    let told (theme: Theme) (by: bool) (st: Grid.State) =
+        let u = mkUi ()
+        Grid.view { u with Theme = theme; State = UiState.update u.State (UiMsg.Finger by) } "grid" "Ledger" (props st)
+    shown.Value <- Grid.start
+    finger (told Theme.dark true Grid.start) (at (cellX 2) (cellY 5)) [ at (cellX 2) (cellY 5 - 100.0f) ]
+    check "grid: a finger on a wide page (no touch theme) scrolls" (shown.Value.OffsetY = 100.0f && shown.Value.Selected = None)
+    shown.Value <- Grid.start
+    finger (told (Theme.touch Theme.dark) false Grid.start) (at (cellX 0) (cellY 1)) [ at (cellX 1) (cellY 2) ]
+    check "grid: a mouse under a touch theme selects a range" (shown.Value.OffsetY = 0.0f && shown.Value.Anchor = Some(1, 0) && shown.Value.Selected = Some(2, 1))
+    check "what points: the platform's word before the theme's" (
+        let u = mkUi ()
+        let by (v: bool) = { u with State = UiState.update u.State (UiMsg.Finger v) }
+        not (Ui.byFinger u) && Ui.byFinger { u with Theme = Theme.touch u.Theme } && Ui.byFinger (by true) && not (Ui.byFinger { by false with Theme = Theme.touch u.Theme }))
+
     // the options of a dropdown are as high as a finger needs
     reset ()
     let menu (theme: Theme) =
@@ -1265,6 +1281,11 @@ let hostTests () =
     check "host: and only once" (host.Version = 8)
     let scene = host.Build(0.0f, Vec2.create 360.0f 640.0f)
     check "host: the window is the size it was told" (host.Model.Window.X = 360.0f && (match Resolve.bounds (Resolve.resolve TextEngine.approximate 10000.0f scene) with Some b -> b.H > 0.0f | None -> false))
+    let before = host.Version
+    host.Finger true
+    check "host: what points is told to the state of the pointer, and the scene is out of date" (host.State.Finger = ValueSome true && host.Version = before + 1)
+    host.Finger false
+    check "host: and a mouse again" (host.State.Finger = ValueSome false)
     // the theme is the program's for the size and the model: what it chose reaches the widgets of the scene
     let drawn (h: Host<Counter, CounterMsg>) (w: float32) = Resolve.bounds (Resolve.resolve TextEngine.approximate 10000.0f (h.Build(0.0f, Vec2.create w 600.0f))) |> Option.map (fun b -> b.H)
     let host2 = Host<Counter, CounterMsg>(TextEngine.approximate, { program with View = (fun ui _ _ -> Button.view ui "b" (Button.make "x" ignore)) }, { Count = 0; Window = Vec2.zero; Asking = false }, clock)

@@ -13,7 +13,9 @@ type UiState =
       Focus: string option
       /// the widget that has the focus because it was pressed, not because a key moved the focus there
       Tapped: string option
-      Shift: bool }
+      Shift: bool
+      /// what points, where the platform says it (`Host.Finger`): a finger, or a mouse or pen
+      Finger: bool voption }
 
 [<RequireQualifiedAccess>]
 type UiMsg =
@@ -24,9 +26,10 @@ type UiMsg =
     | Focus of string
     | Blur
     | Shift of bool
+    | Finger of bool
 
 module UiState =
-    let empty = { Hover = None; Pressed = None; Focus = None; Tapped = None; Shift = false }
+    let empty = { Hover = None; Pressed = None; Focus = None; Tapped = None; Shift = false; Finger = ValueNone }
 
     let update (s: UiState) (m: UiMsg) : UiState =
         match m with
@@ -37,6 +40,7 @@ module UiState =
         | UiMsg.Focus id   -> { s with Focus = Some id; Tapped = (if s.Pressed = Some id then Some id else None) }
         | UiMsg.Blur       -> { s with Focus = None; Tapped = None }
         | UiMsg.Shift v    -> { s with Shift = v }
+        | UiMsg.Finger v   -> { s with Finger = ValueSome v }
 
     /// Tab / Shift+Tab over an explicit focus order.
     let cycleFocus (order: string list) (backwards: bool) (s: UiState) : UiState =
@@ -67,6 +71,10 @@ module Ui =
     let isHover (ui: Ui<'m>) id = ui.State.Hover = Some id
     let isPressed (ui: Ui<'m>) id = ui.State.Pressed = Some id
     let isFocused (ui: Ui<'m>) id = ui.State.Focus = Some id
+
+    /// Whether what a person works with is a finger: as the platform says, and where it says nothing as the theme is meant (a touch theme).  A mouse selects by dragging, a finger moves
+    /// what it drags; a ring around what was tapped is for a keyboard.
+    let byFinger (ui: Ui<'m>) : bool = ui.State.Finger |> ValueOption.defaultValue (Theme.isTouch ui.Theme)
 
     /// Move the keyboard focus to the element `id`: for a widget that walks its own parts with the arrows (a tree).
     let focusOn (ui: Ui<'m>) (id: string) : unit = emit ui (UiMsg.Focus id)
@@ -123,7 +131,7 @@ module Ui =
     /// focus.  Inside, so that focusing never changes the layout.
     let focusRing (ui: Ui<'m>) (id: string) (w: float32) (h: float32) (corner: float32) : Scene =
         // on a touch screen a ring that stays behind a finger is noise: there it shows where the keyboard is, not what was tapped
-        if isFocused ui id && not (ui.State.Tapped = Some id && ui.Theme.Target >= 44.0f) then
+        if isFocused ui id && not (ui.State.Tapped = Some id && byFinger ui) then
             rectangle { bounds 1.0f 1.0f (w - 2.0f) (h - 2.0f); radius corner; stroke ui.Theme.Focus 2.0f }
         else Empty
 

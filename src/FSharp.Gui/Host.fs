@@ -51,6 +51,10 @@ type Host<'Model, 'Msg>(text: ITextEngine, program: Program<'Model, 'Msg>, init:
         | None -> ()
         version <- version + 1
 
+    /// What points, as the platform says it: a finger, or a mouse or pen.  It is told before the event of that pointer, and the scene is to be built again before that event is delivered
+    /// (a canvas host: `Invalidate`).
+    member this.Finger(finger: bool) = this.Dispatch(program.Lift(UiMsg.Finger finger))
+
     /// The scene of the model for a canvas of `size`.  A canvas of another size is told to the model first: a page is held inside its window.
     member this.Build(time: float32, size: Vec2) : Scene =
         match program.Fit size model with

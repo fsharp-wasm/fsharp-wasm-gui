@@ -11,7 +11,7 @@ open FSharp.Graphics.SceneDsl
 /// caret (a line that is the total of the lines below it), and the cells are asked for as functions, when they are on screen.  Opening and folding is the application's
 /// (it decides which lines there are); scrolling and the selection are `State`, which the application keeps.
 ///
-/// A mouse drags a range of cells; under a touch theme (`Theme.isTouch`) a finger drags the table itself, and a tap does what a click does, when the finger is lifted.
+/// A mouse drags a range of cells; a finger (`Ui.byFinger`) drags the table itself, and a tap does what a click does, when the finger is lifted.
 ///
 /// The arithmetic is separate from the drawing (`hit`, `key`, `reveal`, `clamp` are plain functions), so that it is tested without a canvas.
 module Grid =
@@ -339,7 +339,7 @@ module Grid =
                 else p.OnState(reveal f r (max 0 selCol) { s with Selected = Some(r, max 0 selCol); Anchor = None })
             | InColHeader c -> if (p.Col c).Group then p.OnToggleCol c else onSort c
             | Corner | Outside -> ()
-        let finger = Theme.isTouch th
+        let finger = Ui.byFinger ui
         // a finger's press, and whether it has become a scroll
         let held : (Vec2 * bool) voption ref = ref ValueNone
         let handle (e: InputEvent) : bool =
