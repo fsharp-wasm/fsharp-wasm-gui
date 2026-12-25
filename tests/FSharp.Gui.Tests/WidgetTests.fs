@@ -863,6 +863,15 @@ let thumbTests () =
     check "scroll: a press that hardly moves is a tap" (clicks.Value = 1 && offset.Value = 0.0f)
     drag 40.0f 10.0f
     check "scroll: a press on a button that goes up scrolls, and clicks nothing" (clicks.Value = 1 && offset.Value = 30.0f)
+    // the focus ring: after a tap on a touch screen there is none, the keyboard and a pointer's screen keep theirs
+    let rings (theme: Theme) (messages: UiMsg list) =
+        let state = messages |> List.fold UiState.update UiState.empty
+        match Ui.focusRing { ui with Theme = theme; State = state } "b" 40.0f 40.0f 4.0f with
+        | Empty -> false
+        | _ -> true
+    check "focus ring: none behind a finger" (not (rings (Theme.roomy Brand.light) [ UiMsg.Press "b"; UiMsg.Focus "b"; UiMsg.Release ]))
+    check "focus ring: the keyboard's focus shows" (rings (Theme.roomy Brand.light) [ UiMsg.Press "a"; UiMsg.Focus "a"; UiMsg.Release; UiMsg.Focus "b" ])
+    check "focus ring: a screen for a mouse keeps it after a click" (rings Theme.light [ UiMsg.Press "b"; UiMsg.Focus "b"; UiMsg.Release ])
     // the bar of tabs of a phone
     let selected = ref ""
     let item (id: string) (title: string) (badge: Shell.Badge option) : Shell.NavItem = { Id = id; Title = title; Icon = Empty; Hint = ""; Badge = badge }

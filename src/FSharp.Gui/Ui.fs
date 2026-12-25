@@ -11,6 +11,8 @@ type UiState =
     { Hover: string option
       Pressed: string option
       Focus: string option
+      /// the widget that has the focus because it was pressed, not because a key moved the focus there
+      Tapped: string option
       Shift: bool }
 
 [<RequireQualifiedAccess>]
@@ -24,7 +26,7 @@ type UiMsg =
     | Shift of bool
 
 module UiState =
-    let empty = { Hover = None; Pressed = None; Focus = None; Shift = false }
+    let empty = { Hover = None; Pressed = None; Focus = None; Tapped = None; Shift = false }
 
     let update (s: UiState) (m: UiMsg) : UiState =
         match m with
@@ -32,8 +34,8 @@ module UiState =
         | UiMsg.Unhover id -> if s.Hover = Some id then { s with Hover = None } else s
         | UiMsg.Press id   -> { s with Pressed = Some id }
         | UiMsg.Release    -> { s with Pressed = None }
-        | UiMsg.Focus id   -> { s with Focus = Some id }
-        | UiMsg.Blur       -> { s with Focus = None }
+        | UiMsg.Focus id   -> { s with Focus = Some id; Tapped = (if s.Pressed = Some id then Some id else None) }
+        | UiMsg.Blur       -> { s with Focus = None; Tapped = None }
         | UiMsg.Shift v    -> { s with Shift = v }
 
     /// Tab / Shift+Tab over an explicit focus order.
@@ -107,7 +109,8 @@ module Ui =
     /// The focus ring of a widget of `w` x `h`: 2 px inside its box, in the theme's `Focus` colour, only while it has the
     /// focus.  Inside, so that focusing never changes the layout.
     let focusRing (ui: Ui<'m>) (id: string) (w: float32) (h: float32) (corner: float32) : Scene =
-        if isFocused ui id then
+        // on a touch screen a ring that stays behind a finger is noise: there it shows where the keyboard is, not what was tapped
+        if isFocused ui id && not (ui.State.Tapped = Some id && ui.Theme.Target >= 44.0f) then
             rectangle { bounds 1.0f 1.0f (w - 2.0f) (h - 2.0f); radius corner; stroke ui.Theme.Focus 2.0f }
         else Empty
 
