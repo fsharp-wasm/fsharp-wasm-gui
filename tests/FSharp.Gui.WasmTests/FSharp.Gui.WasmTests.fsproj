@@ -10,12 +10,14 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../FSharp.Gui.Tests/WidgetTests.fs" />
+    <Compile Include="../FSharp.Gui.Tests/PlanningTests.fs" />
     <Compile Include="WasmTests.fs" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../../src/FSharp.Gui/FSharp.Gui.fsproj" />
     <ProjectReference Include="../../src/FSharp.Gui.Charts/FSharp.Gui.Charts.fsproj" />
     <ProjectReference Include="../../src/FSharp.Gui.Markdown/FSharp.Gui.Markdown.fsproj" />
+    <ProjectReference Include="../../src/FSharp.Gui.Brand/FSharp.Gui.Brand.fsproj" />
     <ProjectReference Include="../../lib/wasmecto/src/Wasmecto.fsproj" />
   </ItemGroup>
 </Project>

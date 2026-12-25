@@ -32,7 +32,7 @@ let contrast (a: Color) (b: Color) =
     (max la lb + 0.05) / (min la lb + 0.05)
 
 let contrastTests () =
-    for name, (t: Theme) in [ "dark", Theme.dark; "light", Theme.light ] do
+    for name, (t: Theme) in [ "dark", Theme.dark; "light", Theme.light; "platform dark", Brand.dark; "platform light", Brand.light ] do
         let surfaces = [ "Background", t.Background; "Surface", t.Surface; "SurfaceRaised", t.SurfaceRaised ]
         let text (what: string) (fg: Color) (bg: Color) = check (sprintf "%s: %s %.2f : 1 (4.5)" name what (contrast fg bg)) (contrast fg bg >= 4.5)
         let part (what: string) (fg: Color) (bg: Color) = check (sprintf "%s: %s %.2f : 1 (3)" name what (contrast fg bg)) (contrast fg bg >= 3.0)
@@ -830,6 +830,79 @@ let treeTests () =
     check "tree: End and Home go to the ends" (key "t/p1" "End" [ "p1" ] = "" && state.Focus = Some "t/p2" && key "t/d1" "Home" [ "p1" ] = "" && state.Focus = Some "t/p1")
     check "tree: Enter and Space select the focused node" (key "t/d1" "Enter" [ "p1" ] = "" && selected.Value = "d1" && (selected.Value <- ""; key "t/a1" " " [ "p1" ] = "" && selected.Value = "a1"))
 
+// ── 7f. what a thumb works ─────────────────────────────────────────────────
+let thumbTests () =
+    reset ()
+    let ui = { mkUi () with Theme = Theme.roomy Brand.light }
+    let tapped = ResizeArray<string>()
+    let card =
+        Card.view ui "card" 358.0f
+            { Card.make "Chipata Traders and Sons of the Eastern Province Limited" with Detail = "2 x Cooking oil"; Value = "K290.00"; Chip = Some { Text = "Packed"; Tone = Shell.Info }; OnClick = Some(fun () -> tapped.Add "card") }
+    let n = find "card" card
+    check "card: one button that says all that is seen" (n.Role = Role.Button && n.Name = "Chipata Traders and Sons of the Eastern Province Limited, 2 x Cooking oil, K290.00, Packed")
+    let size = (Ui.normalize ui card |> snd)
+    check "card: as wide as asked, and a thumb's height" (size.X = 358.0f && size.Y >= 48.0f)
+    n.Act SemanticAction.Activate
+    check "card: Activate is a tap" (List.ofSeq tapped = [ "card" ])
+    check "fit: a short text is left as it is, a long one is cut with a sign that it was" (Ui.ellipsis ui 16.0f 300.0f "Oil" = "Oil" && (let s = Ui.ellipsis ui 16.0f 80.0f "Cooking oil 5 litres" in s.EndsWith "…" && Ui.textWidth ui 16.0f s <= 80.0f))
+    let wrapped = Fit.lines ui 16.0f 120.0f "not enough of CEMENT-50 in the Lusaka depot"
+    check "lines: broken at spaces, each within the width, nothing lost" (wrapped.Length > 1 && wrapped |> List.forall (fun l -> Ui.textWidth ui 16.0f l <= 120.0f) && String.concat " " wrapped = "not enough of CEMENT-50 in the Lusaka depot")
+    let closed = ref 0
+    let toast = Toast.view ui "toast" 300.0f true "not enough of CEMENT-50 in the Lusaka depot" (fun () -> closed.Value <- closed.Value + 1)
+    (find "toast" toast).Act SemanticAction.Activate
+    check "toast: says it all, in lines, and a tap closes it" ((find "toast" toast).Name = "not enough of CEMENT-50 in the Lusaka depot" && closed.Value = 1 && (snd (Ui.normalize ui toast)).X = 300.0f)
+    let chosen = ref -1
+    let choice = Choice.view ui "pay" "Payment" 200.0f [ "Cash"; "Mobile money"; "On credit" ] 1 (fun i -> chosen.Value <- i)
+    check "choice: the options in sight, the chosen one marked" ((find "pay/1" choice).Selected && not (find "pay/0" choice).Selected && (find "pay" choice).Role = Role.ListBox)
+    (find "pay/2" choice).Act SemanticAction.Activate
+    check "choice: Activate chooses" (chosen.Value = 2)
+    check "choice: they go to the next line where the width ends" ((snd (Ui.normalize ui choice)).Y > ui.Theme.ControlHeight * 1.5f && (snd (Ui.normalize ui choice)).X <= 200.0f)
+    let count = ref 3
+    let stepper = Stepper.view ui "qty" "Cement" (Text(string count.Value, Ui.textStyle ui 16.0f ui.Theme.Text)) (fun () -> count.Value <- count.Value - 1) (fun () -> count.Value <- count.Value + 1)
+    check "stepper: less and more are named after what is counted" ((find "qty/less" stepper).Name = "Less Cement" && (find "qty/more" stepper).Name = "More Cement")
+    (find "qty/more" stepper).Act SemanticAction.Activate
+    (find "qty/more" stepper).Act SemanticAction.Activate
+    (find "qty/less" stepper).Act SemanticAction.Activate
+    check "stepper: each does its own" (count.Value = 4)
+    // a finger that starts on a button in a scroll region: a tap clicks, a drag scrolls and does not click
+    let clicks = ref 0
+    let offset = ref 0.0f
+    let scene (off: float32) =
+        ScrollView.viewNamed ui "page" "Page" { Width = 300.0f; Height = 200.0f; Offset = off; OnScroll = fun v -> offset.Value <- v }
+            (column { gap 8.0f; children [ for i in 0 .. 9 -> Button.view ui ("b" + string i) (Button.make "Tap" (fun () -> clicks.Value <- clicks.Value + 1)) ] })
+    let at (x: float32) (y: float32) = Vec2.create x y
+    let drag (from: float32) (upTo: float32) =
+        let d = Hit.Dispatcher()
+        let s = scene 0.0f
+        d.Handle(s, PointerDown(at 20.0f from, 0)) |> ignore
+        d.Handle(s, PointerMove(at 20.0f upTo)) |> ignore
+        d.Handle(s, PointerUp(at 20.0f upTo, 0)) |> ignore
+    drag 20.0f 24.0f
+    check "scroll: a press that hardly moves is a tap" (clicks.Value = 1 && offset.Value = 0.0f)
+    drag 40.0f 10.0f
+    check "scroll: a press on a button that goes up scrolls, and clicks nothing" (clicks.Value = 1 && offset.Value = 30.0f)
+    // the focus ring: after a tap on a touch screen there is none, the keyboard and a pointer's screen keep theirs
+    let rings (theme: Theme) (messages: UiMsg list) =
+        let state = messages |> List.fold UiState.update UiState.empty
+        match Ui.focusRing { ui with Theme = theme; State = state } "b" 40.0f 40.0f 4.0f with
+        | Empty -> false
+        | _ -> true
+    check "focus ring: none behind a finger" (not (rings (Theme.roomy Brand.light) [ UiMsg.Press "b"; UiMsg.Focus "b"; UiMsg.Release ]))
+    check "focus ring: the keyboard's focus shows" (rings (Theme.roomy Brand.light) [ UiMsg.Press "a"; UiMsg.Focus "a"; UiMsg.Release; UiMsg.Focus "b" ])
+    check "focus ring: a screen for a mouse keeps it after a click" (rings Theme.light [ UiMsg.Press "b"; UiMsg.Focus "b"; UiMsg.Release ])
+    // the bar of tabs of a phone
+    let selected = ref ""
+    let item (id: string) (title: string) (badge: Shell.Badge option) : Shell.NavItem = { Id = id; Title = title; Icon = Empty; Hint = ""; Badge = badge }
+    let frame = { Shell.make "Logistics" [ item "home" "Home" None; item "orders" "Orders" (Some { Count = 2; Tone = Shell.Warn }) ] "home" (fun id -> selected.Value <- id) with TabBar = true }
+    let phone = Vec2.create 390.0f 844.0f
+    let area = Shell.content frame phone
+    check "tab bar: the page ends where the bar begins" (area.H = 844.0f - Shell.headerHeight - Shell.tabBarHeight)
+    let shell = Shell.view ui "app" frame phone Empty
+    let tabs = nodes shell
+    check "tab bar: the items are tabs, the menu button is gone" (tabs |> Array.exists (fun x -> x.Id = "app/nav/orders" && x.Role = Role.Tab && x.Name = "Orders, 2 waiting") && not (tabs |> Array.exists (fun x -> x.Id = "app/menu")))
+    (find "app/nav/orders" shell).Act SemanticAction.Activate
+    check "tab bar: a tap goes there" (selected.Value = "orders")
+
 // ── 8. the grid ────────────────────────────────────────────────────────────
 let gridFrame : Grid.Frame = { Rows = 1000; Cols = 12; Width = 240.0f + 4.0f * 112.0f; Height = 32.0f + 10.0f * 28.0f; Metrics = Grid.metrics }
 
@@ -881,6 +954,14 @@ let gridTests () =
     let scene = Grid.view ui "grid" "Ledger" (props (sel 4 2))
     check "grid: exactly the cells of the window are asked for (10 rows of 4 columns), and the selected one for its description, whatever the size of the table" (asked.Value = 10 * 4 + 1)
     check "grid: the rows of the window are asked for once, and the selected one for the description" (rowsAsked.Value = 10 + 1)
+    // a text wider than its cell wraps: what is clipped to the cell is its first line alone
+    let rec overOneLine (s: Scene) : bool =
+        match s with
+        | Clip(r, Text(_, st)) -> r.H > st.SizePx * st.LineHeight + 0.01f
+        | Group cs -> List.exists overOneLine cs
+        | Transform(_, c) | Clip(_, c) | Reactive(_, c) | Semantic(_, c) -> overOneLine c
+        | _ -> false
+    check "grid: a cell and a header show one line, never the top of a second" (not (overOneLine scene))
     let g = find "grid" scene
     check "grid: a region of its own, named, with the selected cell as its value" (g.Role = Role.Grid && g.Name = "Ledger" && g.Value = "Row 4, Col 2: 402")
     check "grid: the keys are in its description" (g.Description.Contains "Arrow keys")
@@ -1267,6 +1348,7 @@ let suites : Test list =
           section "The compact shell" compactShellTests
           section "A touch screen" touchTests
           section "Boxes" boxTests
+          section "What a thumb works" thumbTests
           section "Tree" treeTests
           section "The grid" gridTests
           section "A field with a caret and a selection" editFieldTests
