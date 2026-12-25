@@ -138,6 +138,20 @@ module Button =
             buttons |> List.fold (fun (acc, x) (id, p) -> Scene.translate x 0.0f (view ui id p) :: acc, x + width ui p + gap) ([], 0.0f)
         Group(List.rev placed), max 0.0f (ends - gap)
 
+    /// Buttons from the left, going on to the next line where the width ends: the scene and its height.  Each comes with its id.  Tighter than a form's, so that a row of actions stays one row in a
+    /// narrow column.
+    let wrap (ui: Ui<'m>) (width: float32) (buttons: (string * Props) list) : Scene * float32 =
+        let ui = { ui with Theme = { ui.Theme with PadX = min ui.Theme.PadX 11.0f } }
+        let gap = 6.0f
+        let h = ui.Theme.ControlHeight
+        let placed, _, y =
+            buttons
+            |> List.fold (fun (acc, x, y) (id, p: Props) ->
+                let w = Ui.textWidth ui ui.Theme.FontSize p.Text + ui.Theme.PadX * 2.0f
+                let x, y = if x > 0.0f && x + w > width then 0.0f, y + h + gap else x, y
+                Scene.translate x y (view ui id p) :: acc, x + w + gap, y) ([], 0.0f, 0.0f)
+        Group(List.rev placed), (if buttons.IsEmpty then 0.0f else y + h)
+
 module CheckBox =
     /// A box and its label, one target of at least 24 px (WCAG 2.5.8); the label is the accessible name.
     let view (ui: Ui<'m>) (id: string) (label: string) (value: bool) (onChange: bool -> unit) : Scene =
