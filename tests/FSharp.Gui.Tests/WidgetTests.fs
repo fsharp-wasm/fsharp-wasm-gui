@@ -1335,6 +1335,20 @@ let markdownResetTests () =
         check ("set again, " + name) (set kept lines 160.0f = set (DocumentPage(TextEngine.approximate)) lines 160.0f)
     check "set again at another width" (set kept doc 90.0f = set (DocumentPage(TextEngine.approximate)) doc 90.0f)
 
+// ── a QR code ──
+let qrTests () =
+    match FSharp.Wasm.Qr.Qr.encode FSharp.Wasm.Qr.Level.Medium "https://example.org/#key=abc" with
+    | Error e -> check e false
+    | Ok code ->
+        let scene = QrView.view "qr" "Sign-in link" 300.0f code
+        let node = (SemanticTree.collect (Resolve.resolve TextEngine.approximate 10000.0f scene)).[0]
+        check "an image with its name" (node.Info.Role = Role.Image && node.Info.Name = "Sign-in link")
+        // the quiet zone on each side, modules of whole pixels, never wider than asked
+        let cell = floor (300.0f / float32 (code.Size + 8))
+        check "a square of whole modules" (node.Bounds.W = cell * float32 (code.Size + 8) && node.Bounds.H = node.Bounds.W && node.Bounds.W <= 300.0f)
+        let tiny = (SemanticTree.collect (Resolve.resolve TextEngine.approximate 10000.0f (QrView.view "qr" "" 1.0f code))).[0]
+        check "a module is at least a pixel" (tiny.Bounds.W = float32 (code.Size + 8))
+
 let suites : Test list =
     [ testList "Widgets"
         [ section "Theme contrast" contrastTests
@@ -1363,4 +1377,5 @@ let suites : Test list =
           section "The code editor" editorTests
           section "The split pane" splitTests
           section "Markdown" markdownTests
-          section "Markdown set again" markdownResetTests ] ]
+          section "Markdown set again" markdownResetTests
+          section "A QR code" qrTests ] ]
