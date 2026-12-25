@@ -14,7 +14,7 @@ module Tabs =
     type Props =
         { Tabs: Tab list
           Selected: string
-          /// the line under the strip runs at least this far
+          /// the room the strip has: the line under it runs this far, and tabs that need more move under it (0: as wide as the tabs are)
           Width: float32
           OnSelect: string -> unit
           OnClose: string -> unit }
@@ -35,6 +35,15 @@ module Tabs =
     let layout (ui: Ui<'m>) (tabs: Tab list) : (Tab * float32 * float32) list =
         let _, placed = tabs |> List.fold (fun (x, acc) t -> let w = tabWidth ui t in (x + w, (t, x, w) :: acc)) (0.0f, [])
         List.rev placed
+
+    /// How far a strip that is wider than its room has moved under it.  The selected tab is kept in the middle, so that what is beside it shows at both sides and is one tap away: a strip
+    /// is walked to its ends by tapping, and no state is kept for it.
+    let offset (ui: Ui<'m>) (p: Props) : float32 =
+        let items = layout ui p.Tabs
+        let total = items |> List.sumBy (fun (_, _, w) -> w)
+        match items |> List.tryFind (fun (t, _, _) -> t.Id = p.Selected) with
+        | Some(_, x, w) when p.Width > 0.0f && total > p.Width -> Scalar.clamp 0.0f (total - p.Width) (x + (w - p.Width) * 0.5f)
+        | _ -> 0.0f
 
     /// What is under the strip: the panel of the selected tab, named after it.
     let panel (id: string) (name: string) (content: Scene) : Scene =
@@ -86,8 +95,11 @@ module Tabs =
                         ]
                     shift cx cy (Ui.semantic ui cid Role.Button ("Close " + t.Title) (fun s -> { s with Focusable = false }) (fun a -> match a with SemanticAction.Activate -> p.OnClose t.Id | _ -> ()) (Ui.interactive ui cid (fun () -> p.OnClose t.Id) cross))
             shift x 0.0f (Group [ tab; close ])
-        let line = rectangle { bounds 0.0f (h - 1.0f) (Scalar.max' total p.Width) 1.0f; fill th.Border }
-        Semantic(Semantics.create id Role.TabList name, Group (line :: (items |> List.mapi tabScene)))
+        let room = if p.Width > 0.0f then p.Width else total
+        let line = rectangle { bounds 0.0f (h - 1.0f) room 1.0f; fill th.Border }
+        let strip = Group(items |> List.mapi tabScene)
+        let placed = if total > room then Clip(Rect.create 0.0f 0.0f room h, shift -(offset ui p) 0.0f strip) else strip
+        Semantic(Semantics.create id Role.TabList name, Group [ line; placed ])
 
     /// The strip named "Tabs"; prefer `viewNamed`.
     let view (ui: Ui<'m>) (id: string) (p: Props) : Scene = viewNamed ui id "Tabs" p

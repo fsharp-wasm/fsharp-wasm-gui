@@ -430,6 +430,30 @@ let tabsTests () =
     (match root with Reactive(h, _) -> h (KeyDown "ArrowRight") |> ignore | _ -> ())
     check "tabs: the right arrow of a browser moves the focused tab to the next" (chosen.Value = "e2" && delivered.Value = "")
 
+    // a strip with less room than its tabs need keeps the selected one in sight, and what is beside it
+    reset ()
+    let phone = mkUi ()
+    let narrow (selected: string) = { Tabs.make tabs selected (fun id -> chosen.Value <- id) with Width = 200.0f }
+    let widths = Tabs.layout phone tabs
+    let total = widths |> List.sumBy (fun (_, _, w) -> w)
+    check "tabs: a strip that has room does not move" (Tabs.offset phone { narrow "e2" with Width = total } = 0.0f)
+    check "tabs: at the first tab it is at its start, at the last at its end" (Tabs.offset phone (narrow "pivot") = 0.0f && Tabs.offset phone (narrow "e2") = total - 200.0f)
+    let (_, x1, w1) = widths.[1]
+    check "tabs: a tab between them is in the middle" (abs (x1 - Tabs.offset phone (narrow "e1") + w1 * 0.5f - 100.0f) < 0.01f)
+    // the last tab, which is far beyond the room, is where it is drawn: a tap on it there is a tap on it, and a tap to the left of the strip's room is on nothing
+    chosen.Value <- ""
+    let (_, x2, w2) = widths.[2]
+    let strip2 = Tabs.viewNamed phone "tabs" "Open tables" (narrow "e2")
+    let d4 = Hit.Dispatcher()
+    let tap (x: float32) =
+        d4.Handle(strip2, PointerMove(Vec2.create x 10.0f)) |> ignore
+        d4.Handle(strip2, PointerDown(Vec2.create x 10.0f, 0)) |> ignore
+        d4.Handle(strip2, PointerUp(Vec2.create x 10.0f, 0)) |> ignore
+    tap (x2 + 12.0f)
+    check "tabs: what has moved out of the room is not hit" (x2 + 12.0f > 200.0f && chosen.Value = "")
+    tap (x2 - (total - 200.0f) + 12.0f)
+    check "tabs: and what has moved into it is" (chosen.Value = "e2")
+
 // ── 7b. the toolbar ────────────────────────────────────────────────────────
 let toolbarTests () =
     reset ()
@@ -935,6 +959,7 @@ let gridTests () =
         (key "Enter" (sel 4 2) = Grid.Open(4, 2) && key "Space" (sel 4 2) = Grid.ToggleRow 4 && Grid.key f true "Space" (sel 4 2) = Grid.ToggleCol 2)
     check "grid: other keys, and any key on an empty table, are left alone" (key "x" (sel 1 1) = Grid.Ignored && Grid.key { f with Rows = 0 } false "Down" Grid.start = Grid.Ignored)
 
+
     // the widget: only what is in the window is asked for
     reset ()
     let ui = mkUi ()
@@ -1044,6 +1069,58 @@ let gridTests () =
     let far = Grid.view (mkUi ()) "grid" "Ledger" (props { Grid.start with OffsetY = 500.0f * 28.0f })
     check "grid: scrolled far down it still asks for a window's worth" (asked.Value = 10 * 4)
     check "grid: and says what it shows" ((find "grid" (Grid.view (mkUi ()) "grid" "Ledger" (props { Grid.start with OffsetY = 500.0f * 28.0f; Selected = Some(502, 1) }))).Value = "Row 502, Col 1: 50201")
+
+    // under a finger (a touch theme) a drag scrolls the table, and a tap does what a click does, once the finger is lifted
+    reset ()
+    let thumbUi = (let u = mkUi () in { u with Theme = Theme.touch u.Theme })
+    let under (st: Grid.State) = Grid.view thumbUi "grid" "Ledger" (props st)
+    let thumb = Hit.Dispatcher()
+    let finger (scene: Scene) (from: Vec2) (moves: Vec2 list) =
+        thumb.Handle(scene, PointerMove from) |> ignore
+        thumb.Handle(scene, PointerDown(from, 0)) |> ignore
+        for m in moves do thumb.Handle(scene, PointerMove m) |> ignore
+        thumb.Handle(scene, PointerUp((match List.tryLast moves with Some m -> m | None -> from), 0)) |> ignore
+    shown.Value <- Grid.start
+    log.Value <- ""
+    finger (under Grid.start) (at (cellX 2) (cellY 5)) [ at (cellX 2 - 40.0f) (cellY 5 - 100.0f) ]
+    check "grid: a finger that drags scrolls the table with it" (shown.Value.OffsetX = 40.0f && shown.Value.OffsetY = 100.0f)
+    check "grid: and selects nothing and opens nothing" (shown.Value.Selected = None && log.Value = "")
+    shown.Value <- { Grid.start with OffsetY = 100.0f }
+    finger (under shown.Value) (at (cellX 0) (cellY 2)) [ at (cellX 0) (cellY 2 + 300.0f) ]
+    check "grid: it stops where the table starts" (shown.Value.OffsetY = 0.0f)
+    shown.Value <- Grid.start
+    let tapped = under Grid.start
+    thumb.Handle(tapped, PointerDown(at (cellX 1) (cellY 2), 0)) |> ignore
+    check "grid: a finger that is only down has done nothing yet" (shown.Value = Grid.start)
+    thumb.Handle(tapped, PointerMove(at (cellX 1 + 4.0f) (cellY 2 + 4.0f))) |> ignore
+    thumb.Handle(tapped, PointerUp(at (cellX 1 + 4.0f) (cellY 2 + 4.0f), 0)) |> ignore
+    check "grid: a tap, which is never quite still, selects the cell when the finger is lifted" (shown.Value.Selected = Some(2, 1) && shown.Value.OffsetY = 0.0f)
+    let after = shown.Value
+    thumb.Handle(tapped, PointerMove(at (cellX 3) (cellY 6))) |> ignore
+    check "grid: what moves after the tap stretches no range" (shown.Value = after)
+    finger (under after) (at (cellX 1) (cellY 2)) []
+    check "grid: a tap on the selected cell opens it" (log.Value = "open 2,1")
+    log.Value <- ""
+    finger (under Grid.start) (at 20.0f (cellY 0)) [ at 20.0f (cellY 0 - 3.0f) ]
+    check "grid: a tap on a total folds or opens it" (log.Value = "row 0")
+    log.Value <- ""
+    finger (under Grid.start) (at 20.0f (cellY 0)) [ at 20.0f (cellY 0 - 60.0f) ]
+    check "grid: a drag that began on a total does not" (log.Value = "")
+
+    // the options of a dropdown are as high as a finger needs
+    reset ()
+    let menu (theme: Theme) =
+        let u = mkUi ()
+        Dropdown.view { u with Theme = theme } "d" { Options = [ "One"; "Two" ]; Selected = 0; Open = true; Width = 200.0f; OnToggle = ignore; OnSelect = fun i -> log.Value <- "option " + string i }
+    let pick (theme: Theme) (y: float32) =
+        log.Value <- ""
+        let scene, d5 = menu theme, Hit.Dispatcher()
+        d5.Handle(scene, PointerDown(at 20.0f y, 0)) |> ignore
+        d5.Handle(scene, PointerUp(at 20.0f y, 0)) |> ignore
+        log.Value
+    let below (theme: Theme) (y: float32) = theme.ControlHeight + 8.0f + y
+    check "dropdown: a row is 30 high under a mouse" (pick Theme.dark (below Theme.dark 45.0f) = "option 1")
+    check "dropdown: and 44 under a finger" (pick (Theme.touch Theme.dark) (below Theme.dark 40.0f) = "option 0" && pick (Theme.touch Theme.dark) (below Theme.dark 60.0f) = "option 1")
 
 let textTests () =
     // what a browser says for a key is the character, with the layout and Shift applied: all of these were dropped

@@ -372,7 +372,7 @@ module ScrollView =
     let slop : float32 = 10.0f
 
     /// A press that a widget takes never reaches the region around it, so every handler of the content is told to give it up to the region once it has gone `slop` pixels
-    /// up or down (and more up or down than aside: a slider and a text field keep their drags).  A grid keeps every drag: it selects a range with one.
+    /// up or down (and more up or down than aside: a slider and a text field keep their drags).  A grid keeps every drag: it selects a range with one, or scrolls itself under a finger.
     let private draggable (press: Vec2 voption ref) (dragging: bool ref) (drag: float32 -> unit) : Scene -> Scene =
         let handler (h: InputEvent -> bool) (e: InputEvent) : bool =
             match e with
@@ -514,6 +514,8 @@ module Dropdown =
         let menu =
             if not p.Open then Empty
             else
+                // a row is as high as what is hit must be
+                let rowH = Scalar.max' 30.0f th.Target
                 let rows =
                     p.Options
                     |> List.mapi (fun i o ->
@@ -521,17 +523,17 @@ module Dropdown =
                         let hot = Ui.isHover ui rid
                         let row =
                             Group [
-                                rectangle { bounds 0.0f 0.0f (p.Width - 8.0f) 30.0f; radius 6.0f
+                                rectangle { bounds 0.0f 0.0f (p.Width - 8.0f) rowH; radius 6.0f
                                             fill (if hot then th.Accent elif i = p.Selected then th.SurfaceRaised else Color.Transparent) }
-                                shift 10.0f 5.0f (Text(o, Ui.textStyle ui th.FontSize (if hot then th.OnAccent else th.Text)))
+                                shift 10.0f ((rowH - 20.0f) * 0.5f) (Text(o, Ui.textStyle ui th.FontSize (if hot then th.OnAccent else th.Text)))
                             ]
                         let optionInfo =
                             { Semantics.create rid Role.Option o with
                                 Selected = (i = p.Selected)
                                 Act = (fun a -> match a with SemanticAction.Activate -> p.OnSelect i | _ -> ()) }
                         let described = Semantic(optionInfo, Ui.interactive ui rid (fun () -> p.OnSelect i) row)
-                        shift 4.0f (4.0f + float32 i * 30.0f) described)
-                let mh = float32 p.Options.Length * 30.0f + 8.0f
+                        shift 4.0f (4.0f + float32 i * rowH) described)
+                let mh = float32 p.Options.Length * rowH + 8.0f
                 shift 0.0f (h + 4.0f)
                     (Semantic(Semantics.create (id + "/list") Role.ListBox name,
                               Group [ rectangle { bounds 0.0f 0.0f p.Width mh; radius th.Radius; fill th.Surface

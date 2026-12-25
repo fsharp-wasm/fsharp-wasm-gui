@@ -11,6 +11,8 @@ open FSharp.Graphics.SceneDsl
 /// caret (a line that is the total of the lines below it), and the cells are asked for as functions, when they are on screen.  Opening and folding is the application's
 /// (it decides which lines there are); scrolling and the selection are `State`, which the application keeps.
 ///
+/// A mouse drags a range of cells; under a touch theme (`Theme.isTouch`) a finger drags the table itself, and a tap does what a click does, when the finger is lifted.
+///
 /// The arithmetic is separate from the drawing (`hit`, `key`, `reveal`, `clamp` are plain functions), so that it is tested without a canvas.
 module Grid =
 
@@ -318,6 +320,28 @@ module Grid =
         // the state as a drag has left it: the press and every move that follows are one gesture on the closure that took the press (the router keeps it until the release), so the range
         // is built on this and not on `s`, which is the state of the frame that was drawn when the button went down
         let drag : State option ref = ref None
+        // what a press does: at once under a mouse, at the release under a finger, which may turn out to scroll the table
+        let press (pt: Vec2) =
+            match hit f s pt.X pt.Y with
+            | InBody(r, c) ->
+                if ui.State.Shift && s.Selected.IsSome then
+                    // Shift+click stretches the selection from where it started
+                    let next = reveal f r c { s with Selected = Some(r, c); Anchor = (match s.Anchor with Some _ -> s.Anchor | None -> s.Selected) }
+                    drag.Value <- Some next
+                    p.OnState next
+                elif s.Selected = Some(r, c) && s.Anchor.IsNone then p.OnOpen r c
+                else
+                    let next = reveal f r c { s with Selected = Some(r, c); Anchor = None }
+                    drag.Value <- Some next
+                    p.OnState next
+            | InRowHeader r ->
+                if (p.Row r).Group then p.OnToggleRow r
+                else p.OnState(reveal f r (max 0 selCol) { s with Selected = Some(r, max 0 selCol); Anchor = None })
+            | InColHeader c -> if (p.Col c).Group then p.OnToggleCol c else onSort c
+            | Corner | Outside -> ()
+        let finger = Theme.isTouch th
+        // a finger's press, and whether it has become a scroll
+        let held : (Vec2 * bool) voption ref = ref ValueNone
         let handle (e: InputEvent) : bool =
             match e with
             | Scroll d ->
@@ -329,23 +353,20 @@ module Grid =
                 true
             | PointerDown(pt, 0) ->
                 ui.Send(ui.Lift(UiMsg.Focus id))
-                (match hit f s pt.X pt.Y with
-                 | InBody(r, c) ->
-                    if ui.State.Shift && s.Selected.IsSome then
-                        // Shift+click stretches the selection from where it started
-                        let next = reveal f r c { s with Selected = Some(r, c); Anchor = (match s.Anchor with Some _ -> s.Anchor | None -> s.Selected) }
-                        drag.Value <- Some next
-                        p.OnState next
-                    elif s.Selected = Some(r, c) && s.Anchor.IsNone then p.OnOpen r c
-                    else
-                        let next = reveal f r c { s with Selected = Some(r, c); Anchor = None }
-                        drag.Value <- Some next
-                        p.OnState next
-                 | InRowHeader r ->
-                    if (p.Row r).Group then p.OnToggleRow r
-                    else p.OnState(reveal f r (max 0 selCol) { s with Selected = Some(r, max 0 selCol); Anchor = None })
-                 | InColHeader c -> if (p.Col c).Group then p.OnToggleCol c else onSort c
-                 | Corner | Outside -> ())
+                if finger then held.Value <- ValueSome(pt, false) else press pt
+                true
+            | PointerMove pt when held.Value.IsSome ->
+                let p0, scrolling = held.Value.Value
+                if scrolling || Scalar.max' (abs (pt.X - p0.X)) (abs (pt.Y - p0.Y)) > ScrollView.slop then
+                    held.Value <- ValueSome(p0, true)
+                    p.OnState(clamp f { s with OffsetX = s.OffsetX + p0.X - pt.X; OffsetY = s.OffsetY + p0.Y - pt.Y })
+                true
+            | PointerUp _ when held.Value.IsSome ->
+                let p0, scrolling = held.Value.Value
+                held.Value <- ValueNone
+                if not scrolling then
+                    press p0
+                    drag.Value <- None
                 true
             | PointerMove pt when drag.Value.IsSome ->
                 let cur = drag.Value.Value
