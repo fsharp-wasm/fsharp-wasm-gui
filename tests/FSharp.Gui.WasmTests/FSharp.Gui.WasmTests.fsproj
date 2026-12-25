@@ -11,6 +11,7 @@
   <ItemGroup>
     <Compile Include="../FSharp.Gui.Tests/WidgetTests.fs" />
     <Compile Include="../FSharp.Gui.Tests/PlanningTests.fs" />
+    <Compile Include="../FSharp.Gui.Tests/AccountTests.fs" />
     <Compile Include="WasmTests.fs" />
   </ItemGroup>
   <ItemGroup>
@@ -19,6 +20,7 @@
     <ProjectReference Include="../../src/FSharp.Gui.Document/FSharp.Gui.Document.fsproj" />
     <ProjectReference Include="../../src/FSharp.Gui.Markdown/FSharp.Gui.Markdown.fsproj" />
     <ProjectReference Include="../../src/FSharp.Gui.Qr/FSharp.Gui.Qr.fsproj" />
+    <ProjectReference Include="../../src/FSharp.Gui.Accounts/FSharp.Gui.Accounts.fsproj" />
     <ProjectReference Include="$(FSharpWasmCoreRoot)/FSharp.Wasm.Info.Markdown/FSharp.Wasm.Info.Markdown.fsproj" />
     <ProjectReference Include="../../src/FSharp.Gui.Brand/FSharp.Gui.Brand.fsproj" />
     <ProjectReference Include="../../lib/wasmecto/src/Wasmecto.fsproj" />

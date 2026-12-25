@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- 2026-12-25: `FSharp.Gui.Accounts`, a project of its own: the forms of sign-in and accounts, the card of a space, the people and the audit log over `FSharp.Wasm.Accounts`; `TextField.viewLine`, a line written by keys alone, which may be a secret.
 - 2026-12-25: `FSharp.Gui.Qr`, a project of its own: `QrView.view`, a QR code on the screen (the core moves to the commit that has `FSharp.Wasm.Qr`).
 - 2026-12-25: **for document applications**: `FSharp.Gui.Document` (any `FSharp.Wasm.Info` document set on a page, with source positions), `FSharp.Gui.Review` (comments column, revision dialog,
   export page), `FSharp.Gui.Markdown` (now the source colours only: `MarkdownView`/`MarkdownPage` are `DocumentView`/`DocumentPage`, fed by `FSharp.Wasm.Info.Markdown`); `CodeEditor`, `SplitPane`, `Dialog`, `Shortcuts`, `DocumentList`, `Editing`, `Button.wrap`, `Toast.pill` and `Toast.Timer`, `Latest`.

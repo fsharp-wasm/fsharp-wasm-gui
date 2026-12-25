@@ -5,6 +5,7 @@
     <Project Path="src/FSharp.Gui.Document/FSharp.Gui.Document.fsproj" />
     <Project Path="src/FSharp.Gui.Markdown/FSharp.Gui.Markdown.fsproj" />
     <Project Path="src/FSharp.Gui.Qr/FSharp.Gui.Qr.fsproj" />
+    <Project Path="src/FSharp.Gui.Accounts/FSharp.Gui.Accounts.fsproj" />
     <Project Path="src/FSharp.Gui.Review/FSharp.Gui.Review.fsproj" />
     <Project Path="src/FSharp.Gui.Brand/FSharp.Gui.Brand.fsproj" />
   </Folder>
