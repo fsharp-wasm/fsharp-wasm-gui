@@ -16,7 +16,8 @@ and a widget is a function from a model and a theme to a scene.
 
 | module | what it is |
 |---|---|
-| `Theme` | the design tokens: one record, a dark and a light theme |
+| `Theme` | the colours and sizes a widget is drawn with: one record, a dark and a light theme; `Theme.touch` (targets of 44 px), `Theme.roomy` (controls of 48 px, letters of 16, for a phone) |
+| `Brand` (`FSharp.Gui.Brand`, a project of its own) | the platform's colours: `Brand.light` and `Brand.dark`, made from the roles of `FSharp.Wasm.Design`; what an application of the platform starts with |
 | `Csg` | shapes combined by union, intersection and (smooth) subtraction, as one signed distance field |
 | `Memo` | a single-slot memo: while its key is unchanged the same sub-scene is returned |
 | `Ui`, `UiState`, `TextEdit` | what a widget needs: the theme, the text engine, the state of focus, hover, scrolling and text editing, and where a message goes |
@@ -26,8 +27,12 @@ and a widget is a function from a model and a theme to a scene.
 | `Toolbar` | a row of icon buttons (tools that are on or off, separators; the keys of a toolbar) |
 | `Host`, `Program` | what an application that runs on a canvas holds: the model, the state of the pointer and the focus, the focus a model asks for, the size of the window, the theme for it |
 | `Tree` | a tree of nodes with a level, open and closed nodes, a selection and the keys of a tree (Right opens or steps in, Left closes or steps out); it draws only the rows of its window |
+| `CodeEditor` | a text of many lines that is edited: line numbers, wrap, selection, marked passages; it draws only the rows of its window |
+| `SplitPane` | two panes side by side and a divider that is dragged or walked with the arrows |
+| `MarkdownView` (`FSharp.Gui.Markdown`) | a rendered Markdown document that is selected and marked like its source; `MarkdownTint` colours the source in the editor |
 | `Grid` | a table of any size: it draws what is in the window |
-| `Shell` | the frame of an application: a header with a title and chips, a navigation of areas with a badge each (the worst alarm of an area), an alarm banner, the page, a status bar; the navigation is a tab list a keyboard and a screen reader can use; under 640 pixels it is compact: a menu button and a drawer instead of the navigation, the status chips at the foot of the drawer, targets of 44 pixels |
+| `Shell` | the frame of an application: a header with a title and chips, a navigation of areas with a badge each (the worst alarm of an area), an alarm banner, the page, a status bar; the navigation is a tab list a keyboard and a screen reader can use; under 640 pixels it is compact: a menu button and a drawer instead of the navigation (or, with `TabBar`, a bar of up to five tabs at the foot, under the thumb), targets of 44 pixels |
+| `Card`, `Choice`, `Stepper`, `Steps`, `Surface`, `Flow`, `Fit`, `Paragraph`, `Toast` | what a thumb works: a row of a list that is tapped whole, options side by side, a counter between less and more, where a process stands, a panel around a form, wrapping, a text cut to its room or broken into lines, a message over the page |
 | `Box` | the boxes of a terminal UI (Amano.Tui `Block`): plain, rounded, double, heavy, dashed, corner brackets and notched lines, with a title and a footer that sit in the line and cut it |
 | `ChartTheme`, `Chart` (`FSharp.Gui.Charts`, a project of its own) | the colours of a chart from the theme of the page, and a chart of `FSharp.Graphics.Plot` that hears the pointer and lights what is under it |
 

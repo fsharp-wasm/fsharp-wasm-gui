@@ -9,6 +9,8 @@ open FSharp.Graphics.Scene
 open FSharp.Graphics.SceneDsl
 open FSharp.Graphics.Plot
 open FSharp.Gui
+open FSharp.Wasm.Edit
+open FSharp.Wasm.Markdown
 open Wasmecto
 
 // ── harness: a check that fails is named and the section goes on, so that one run shows every check that broke ──
@@ -30,7 +32,7 @@ let contrast (a: Color) (b: Color) =
     (max la lb + 0.05) / (min la lb + 0.05)
 
 let contrastTests () =
-    for name, (t: Theme) in [ "dark", Theme.dark; "light", Theme.light ] do
+    for name, (t: Theme) in [ "dark", Theme.dark; "light", Theme.light; "platform dark", Brand.dark; "platform light", Brand.light ] do
         let surfaces = [ "Background", t.Background; "Surface", t.Surface; "SurfaceRaised", t.SurfaceRaised ]
         let text (what: string) (fg: Color) (bg: Color) = check (sprintf "%s: %s %.2f : 1 (4.5)" name what (contrast fg bg)) (contrast fg bg >= 4.5)
         let part (what: string) (fg: Color) (bg: Color) = check (sprintf "%s: %s %.2f : 1 (3)" name what (contrast fg bg)) (contrast fg bg >= 3.0)
@@ -480,6 +482,22 @@ let toolbarTests () =
     check "toolbar: Home and End go to the ends" (fst (keyed "tools/up" "Home") = Some "tools/new" && fst (keyed "tools/up" "End") = Some "tools/down")
     check "toolbar: a button that is not in a toolbar leaves its arrows to the application" (keyed "save" "ArrowRight" = (Some "save", "Right"))
     reset ()
+    // the tooltip of the tool under the pointer: its name and its key, held inside the width that is given
+    let texts (s: Scene) =
+        let found = ResizeArray<string>()
+        let rec walk (s: Scene) =
+            match s with
+            | Text(t, _) -> found.Add t
+            | Group items -> List.iter walk items
+            | Transform(_, c) -> walk c
+            | _ -> ()
+        walk s
+        List.ofSeq found
+    let hint (tool: string) = if tool = "new" then "Ctrl+N" else ""
+    let over (tool: string) = { mkUi () with State = { UiState.empty with Hover = Some("tools/" + tool) } }
+    check "toolbar: no tooltip without a tool under the pointer" (texts (Toolbar.tooltip ui "tools" 400.0f hint entries) = [])
+    check "toolbar: the tooltip names the tool and its key" (texts (Toolbar.tooltip (over "new") "tools" 400.0f hint entries) = [ "New project"; "Ctrl+N" ])
+    check "toolbar: a tool without a key has its name alone" (texts (Toolbar.tooltip (over "up") "tools" 400.0f hint entries) = [ "Move up"; "" ])
     // the places
     let placed = Toolbar.layout ui entries
     let side = Toolbar.toolSize ui
@@ -812,6 +830,79 @@ let treeTests () =
     check "tree: End and Home go to the ends" (key "t/p1" "End" [ "p1" ] = "" && state.Focus = Some "t/p2" && key "t/d1" "Home" [ "p1" ] = "" && state.Focus = Some "t/p1")
     check "tree: Enter and Space select the focused node" (key "t/d1" "Enter" [ "p1" ] = "" && selected.Value = "d1" && (selected.Value <- ""; key "t/a1" " " [ "p1" ] = "" && selected.Value = "a1"))
 
+// ── 7f. what a thumb works ─────────────────────────────────────────────────
+let thumbTests () =
+    reset ()
+    let ui = { mkUi () with Theme = Theme.roomy Brand.light }
+    let tapped = ResizeArray<string>()
+    let card =
+        Card.view ui "card" 358.0f
+            { Card.make "Chipata Traders and Sons of the Eastern Province Limited" with Detail = "2 x Cooking oil"; Value = "K290.00"; Chip = Some { Text = "Packed"; Tone = Shell.Info }; OnClick = Some(fun () -> tapped.Add "card") }
+    let n = find "card" card
+    check "card: one button that says all that is seen" (n.Role = Role.Button && n.Name = "Chipata Traders and Sons of the Eastern Province Limited, 2 x Cooking oil, K290.00, Packed")
+    let size = (Ui.normalize ui card |> snd)
+    check "card: as wide as asked, and a thumb's height" (size.X = 358.0f && size.Y >= 48.0f)
+    n.Act SemanticAction.Activate
+    check "card: Activate is a tap" (List.ofSeq tapped = [ "card" ])
+    check "fit: a short text is left as it is, a long one is cut with a sign that it was" (Ui.ellipsis ui 16.0f 300.0f "Oil" = "Oil" && (let s = Ui.ellipsis ui 16.0f 80.0f "Cooking oil 5 litres" in s.EndsWith "…" && Ui.textWidth ui 16.0f s <= 80.0f))
+    let wrapped = Fit.lines ui 16.0f 120.0f "not enough of CEMENT-50 in the Lusaka depot"
+    check "lines: broken at spaces, each within the width, nothing lost" (wrapped.Length > 1 && wrapped |> List.forall (fun l -> Ui.textWidth ui 16.0f l <= 120.0f) && String.concat " " wrapped = "not enough of CEMENT-50 in the Lusaka depot")
+    let closed = ref 0
+    let toast = Toast.view ui "toast" 300.0f true "not enough of CEMENT-50 in the Lusaka depot" (fun () -> closed.Value <- closed.Value + 1)
+    (find "toast" toast).Act SemanticAction.Activate
+    check "toast: says it all, in lines, and a tap closes it" ((find "toast" toast).Name = "not enough of CEMENT-50 in the Lusaka depot" && closed.Value = 1 && (snd (Ui.normalize ui toast)).X = 300.0f)
+    let chosen = ref -1
+    let choice = Choice.view ui "pay" "Payment" 200.0f [ "Cash"; "Mobile money"; "On credit" ] 1 (fun i -> chosen.Value <- i)
+    check "choice: the options in sight, the chosen one marked" ((find "pay/1" choice).Selected && not (find "pay/0" choice).Selected && (find "pay" choice).Role = Role.ListBox)
+    (find "pay/2" choice).Act SemanticAction.Activate
+    check "choice: Activate chooses" (chosen.Value = 2)
+    check "choice: they go to the next line where the width ends" ((snd (Ui.normalize ui choice)).Y > ui.Theme.ControlHeight * 1.5f && (snd (Ui.normalize ui choice)).X <= 200.0f)
+    let count = ref 3
+    let stepper = Stepper.view ui "qty" "Cement" (Text(string count.Value, Ui.textStyle ui 16.0f ui.Theme.Text)) (fun () -> count.Value <- count.Value - 1) (fun () -> count.Value <- count.Value + 1)
+    check "stepper: less and more are named after what is counted" ((find "qty/less" stepper).Name = "Less Cement" && (find "qty/more" stepper).Name = "More Cement")
+    (find "qty/more" stepper).Act SemanticAction.Activate
+    (find "qty/more" stepper).Act SemanticAction.Activate
+    (find "qty/less" stepper).Act SemanticAction.Activate
+    check "stepper: each does its own" (count.Value = 4)
+    // a finger that starts on a button in a scroll region: a tap clicks, a drag scrolls and does not click
+    let clicks = ref 0
+    let offset = ref 0.0f
+    let scene (off: float32) =
+        ScrollView.viewNamed ui "page" "Page" { Width = 300.0f; Height = 200.0f; Offset = off; OnScroll = fun v -> offset.Value <- v }
+            (column { gap 8.0f; children [ for i in 0 .. 9 -> Button.view ui ("b" + string i) (Button.make "Tap" (fun () -> clicks.Value <- clicks.Value + 1)) ] })
+    let at (x: float32) (y: float32) = Vec2.create x y
+    let drag (from: float32) (upTo: float32) =
+        let d = Hit.Dispatcher()
+        let s = scene 0.0f
+        d.Handle(s, PointerDown(at 20.0f from, 0)) |> ignore
+        d.Handle(s, PointerMove(at 20.0f upTo)) |> ignore
+        d.Handle(s, PointerUp(at 20.0f upTo, 0)) |> ignore
+    drag 20.0f 24.0f
+    check "scroll: a press that hardly moves is a tap" (clicks.Value = 1 && offset.Value = 0.0f)
+    drag 40.0f 10.0f
+    check "scroll: a press on a button that goes up scrolls, and clicks nothing" (clicks.Value = 1 && offset.Value = 30.0f)
+    // the focus ring: after a tap on a touch screen there is none, the keyboard and a pointer's screen keep theirs
+    let rings (theme: Theme) (messages: UiMsg list) =
+        let state = messages |> List.fold UiState.update UiState.empty
+        match Ui.focusRing { ui with Theme = theme; State = state } "b" 40.0f 40.0f 4.0f with
+        | Empty -> false
+        | _ -> true
+    check "focus ring: none behind a finger" (not (rings (Theme.roomy Brand.light) [ UiMsg.Press "b"; UiMsg.Focus "b"; UiMsg.Release ]))
+    check "focus ring: the keyboard's focus shows" (rings (Theme.roomy Brand.light) [ UiMsg.Press "a"; UiMsg.Focus "a"; UiMsg.Release; UiMsg.Focus "b" ])
+    check "focus ring: a screen for a mouse keeps it after a click" (rings Theme.light [ UiMsg.Press "b"; UiMsg.Focus "b"; UiMsg.Release ])
+    // the bar of tabs of a phone
+    let selected = ref ""
+    let item (id: string) (title: string) (badge: Shell.Badge option) : Shell.NavItem = { Id = id; Title = title; Icon = Empty; Hint = ""; Badge = badge }
+    let frame = { Shell.make "Logistics" [ item "home" "Home" None; item "orders" "Orders" (Some { Count = 2; Tone = Shell.Warn }) ] "home" (fun id -> selected.Value <- id) with TabBar = true }
+    let phone = Vec2.create 390.0f 844.0f
+    let area = Shell.content frame phone
+    check "tab bar: the page ends where the bar begins" (area.H = 844.0f - Shell.headerHeight - Shell.tabBarHeight)
+    let shell = Shell.view ui "app" frame phone Empty
+    let tabs = nodes shell
+    check "tab bar: the items are tabs, the menu button is gone" (tabs |> Array.exists (fun x -> x.Id = "app/nav/orders" && x.Role = Role.Tab && x.Name = "Orders, 2 waiting") && not (tabs |> Array.exists (fun x -> x.Id = "app/menu")))
+    (find "app/nav/orders" shell).Act SemanticAction.Activate
+    check "tab bar: a tap goes there" (selected.Value = "orders")
+
 // ── 8. the grid ────────────────────────────────────────────────────────────
 let gridFrame : Grid.Frame = { Rows = 1000; Cols = 12; Width = 240.0f + 4.0f * 112.0f; Height = 32.0f + 10.0f * 28.0f; Metrics = Grid.metrics }
 
@@ -863,6 +954,14 @@ let gridTests () =
     let scene = Grid.view ui "grid" "Ledger" (props (sel 4 2))
     check "grid: exactly the cells of the window are asked for (10 rows of 4 columns), and the selected one for its description, whatever the size of the table" (asked.Value = 10 * 4 + 1)
     check "grid: the rows of the window are asked for once, and the selected one for the description" (rowsAsked.Value = 10 + 1)
+    // a text wider than its cell wraps: what is clipped to the cell is its first line alone
+    let rec overOneLine (s: Scene) : bool =
+        match s with
+        | Clip(r, Text(_, st)) -> r.H > st.SizePx * st.LineHeight + 0.01f
+        | Group cs -> List.exists overOneLine cs
+        | Transform(_, c) | Clip(_, c) | Reactive(_, c) | Semantic(_, c) -> overOneLine c
+        | _ -> false
+    check "grid: a cell and a header show one line, never the top of a second" (not (overOneLine scene))
     let g = find "grid" scene
     check "grid: a region of its own, named, with the selected cell as its value" (g.Role = Role.Grid && g.Name = "Ledger" && g.Value = "Row 4, Col 2: 402")
     check "grid: the keys are in its description" (g.Description.Contains "Arrow keys")
@@ -1083,6 +1182,139 @@ let hostTests () =
     let host2 = Host<Counter, CounterMsg>(TextEngine.approximate, { program with View = (fun ui _ _ -> Button.view ui "b" (Button.make "x" ignore)) }, { Count = 0; Window = Vec2.zero; Asking = false }, clock)
     check "host: the program's theme is for the size of the window: a button is as high as a finger on a phone, and not on a desktop" (drawn host2 800.0f <> drawn host2 360.0f)
 
+// ── the code editor and the split pane ─────────────────────────────────────
+let private at (line: int) (col: int) : Pos = { Line = line; Col = col }
+
+let editorTests () =
+    reset ()
+    // the approximate engine: every unit is 0.55 of the size wide, 5.5 px at size 10
+    let lines = [| "hello world"; "a longer line that has to be wrapped somewhere"; ""; "emoji \uD83D\uDE00 end" |]
+    let flow = TextFlow(TextEngine.approximate)
+    flow.Arrange(lines, FontId 0UL, 10.0f, 5.5f * 20.0f)
+    let rows = flow.Rows
+    let ofLine (l: int) = rows |> Array.filter (fun r -> r.Line = l)
+    check "a short line is one row, an empty one too" ((ofLine 0).Length = 1 && (ofLine 2).Length = 1)
+    let long = ofLine 1
+    check "a long line is wrapped after spaces" (long.Length = 3 && long |> Array.forall (fun r -> r.To = lines.[1].Length || lines.[1].[r.To - 1] = ' '))
+    check "the rows cover the line without a gap" (long.[0].From = 0 && long.[1].From = long.[0].To && long.[2].From = long.[1].To && long.[2].To = lines.[1].Length)
+    check "a place at a wrap is at the start of the next row" (flow.RowOf(at 1 long.[1].From) = flow.RowOf(at 1 (long.[1].From + 1)))
+    let back =
+        [ for l in 0 .. lines.Length - 1 do
+            for c in 0 .. lines.[l].Length do
+                if Lines.clamp lines (at l c) = at l c then yield flow.PosAt(flow.RowOf(at l c), flow.X(at l c)) = at l c ]
+    check "every place is found again at its row and x" (List.forall id back)
+    check "no place is inside a surrogate pair" (flow.PosAt(rows.Length - 1, 5.5f * 7.0f) = at 3 6)
+    check "up and down keep the x" (flow.Vertical(at 0 3, 16.5f, 1) = at 1 3 && flow.Vertical(at 1 3, 16.5f, -1) = at 0 3)
+    check "up from the first row is the start, down from the last the end" (flow.Vertical(at 0 3, 16.5f, -1) = at 0 0 && flow.Vertical(at 3 0, 0.0f, 9) = at 3 lines.[3].Length)
+    check "a place below the window is scrolled into it, one inside is left" (flow.Reveal(at 3 0, 0.0f, 48.0f) > 0.0f && flow.Reveal(at 0 0, 0.0f, 48.0f) = 0.0f)
+
+    check "a word is the letters around a place" (CodeEditor.wordAt lines (at 0 8) = (at 0 6, at 0 11))
+
+    let placed = ResizeArray<Pos * bool>()
+    let chosen = ResizeArray<Pos * Pos>()
+    let marked = ResizeArray<string>()
+    let ui = mkUi ()
+    let mark : TextMark = { Id = "c1"; From = at 1 2; To = at 1 8; Color = hex 0xF59E0B; Strong = true }
+    let props =
+        { CodeEditor.make flow (Buffer.create lines) with
+            Width = 300.0f; Height = 200.0f; Size = 10.0f; Font = FontId 0UL; Active = true; Marks = [ mark ]
+            OnPlace = (fun p extend -> placed.Add((p, extend))); OnSelect = (fun a z -> chosen.Add((a, z))); OnMark = marked.Add }
+    let scene = CodeEditor.view ui "e" "Plan" props
+    let n = find "e" scene
+    check "editor: a text box with a name, the line and where the caret is" (n.Role = Role.TextBox && n.Name = "Plan" && n.Value = "hello world" && n.Description = "line 1 of 4")
+    // the margin is the width of three digits and 30 (47), the text 8 beyond it; rows are 16 high from 8
+    let col (c: int) (row: int) = Vec2.create (55.0f + 5.5f * float32 c) (16.0f + 16.0f * float32 row)
+    let d = Hit.Dispatcher()
+    let shown = resolved scene
+    let send (e: InputEvent) = d.Handle(shown, e) |> ignore
+    send (PointerDown(col 3 0, 0))
+    send (PointerMove(col 8 0))
+    send (PointerUp(col 8 0, 0))
+    check "editor: a press places, a drag extends" (List.ofSeq placed = [ at 0 3, false; at 0 8, true ])
+    send (PointerDown(col 8 0, 0))
+    send (PointerUp(col 8 0, 0))
+    send (PointerDown(col 8 0, 0))
+    send (PointerUp(col 8 0, 0))
+    check "editor: a second press on the same place takes the word" (List.ofSeq chosen = [ at 0 6, at 0 11 ])
+    send (PointerDown(Vec2.create 6.0f 32.0f, 0))
+    send (PointerUp(Vec2.create 6.0f 32.0f, 0))
+    check "editor: a press on the dot of a mark opens it" (List.ofSeq marked = [ "c1" ])
+
+    // a code editor takes Tab for itself; the toolkit keeps it elsewhere
+    let keys = ResizeArray<string>()
+    let claimed = Ui.rootClaiming (fun k -> k = "Tab") ui keys.Add ignore scene
+    Hit.Dispatcher().Handle(resolved claimed, KeyDown "Tab") |> ignore
+    check "editor: a claimed key reaches the application" (List.ofSeq keys = [ "Tab" ])
+
+let splitTests () =
+    reset ()
+    check "split: the two panes and the divider fill the width" (SplitPane.widths 409.0f 80.0f 0.5f = (200.0f, 200.0f))
+    check "split: no pane is narrower than the least" (SplitPane.widths 409.0f 80.0f 0.0f = (80.0f, 320.0f) && SplitPane.widths 409.0f 80.0f 1.0f = (320.0f, 80.0f))
+    check "split: a window too narrow for both is halved" (SplitPane.widths 109.0f 80.0f 0.9f = (50.0f, 50.0f))
+    let ratio = ref 0.5f
+    let ui = mkUi ()
+    let scene =
+        SplitPane.view ui "sp" "Source and preview"
+            { Width = 409.0f; Height = 100.0f; Ratio = 0.5f; Min = 80.0f; OnRatio = (fun r -> ratio.Value <- r); First = (fun _ -> Empty); Second = (fun _ -> Empty) }
+    let n = find "sp" scene
+    check "split: the divider is a slider" (n.Role = Role.Slider && n.Now = 0.5f && n.Value = "50 %")
+    let d = Hit.Dispatcher()
+    let shown = resolved scene
+    d.Handle(shown, PointerDown(Vec2.create 204.0f 50.0f, 0)) |> ignore
+    d.Handle(shown, PointerMove(Vec2.create 244.0f 50.0f)) |> ignore
+    d.Handle(shown, PointerUp(Vec2.create 244.0f 50.0f, 0)) |> ignore
+    check "split: a drag of the divider moves it" (abs (ratio.Value - 0.6f) < 1e-4f)
+    n.Act SemanticAction.Decrement
+    check "split: the arrows walk it" (abs (ratio.Value - 0.48f) < 1e-4f)
+
+// ── markdown: the page that knows its source, and the colours of the source ─
+let markdownTests () =
+    reset ()
+    let source =
+        [| "# Title of the plan"; ""; "Hello **bold** world, and a line that is long enough to be wrapped more than once."; "";
+           "- [ ] first task"; "- a `code` item with a [link](http://x.y)"; ""; "```fs"; "let x = 1"; "```"; ""; "> quoted"; ""; "| a | b |"; "| - | - |"; "| c | d |" |]
+    let nodes' = Parser.parseLines source
+    let page = MarkdownPage(TextEngine.approximate)
+    page.Arrange(nodes', source, 160.0f, 10.0f)
+    let texts = page.Fragments |> Array.filter (fun f -> f.Line >= 0)
+    let wrong = texts |> Array.filter (fun f -> f.Col + f.Text.Length > source.[f.Line].Length || source.[f.Line].Substring(f.Col, f.Text.Length) <> f.Text)
+    check ("every piece of the page is its source text: " + (wrong |> Array.map (fun f -> f.Text) |> String.concat "|")) (wrong.Length = 0 && texts.Length > 10)
+    check "no piece is wider than the page" (texts |> Array.forall (fun f -> f.X + (page.Offsets f).[f.Text.Length] <= 160.0f + 6.0f))
+    let found =
+        texts |> Array.forall (fun f ->
+            match page.PosAt(f.X + 1.0f, f.Y + f.H * 0.5f) with
+            | Some p -> p.Line = f.Line && p.Col = f.Col
+            | None -> false)
+    check "a press at the start of a piece is its place in the source" found
+    let bold = texts |> Array.find (fun f -> f.Text = "bold")
+    check "a passage of the source is a place on the page" (page.Extent(bold, at 2 8, at 2 10) = ValueSome(bold.X, bold.X + (page.Offsets bold).[2]) && page.Extent(bold, at 4 0, at 5 0) = ValueNone)
+    check "a source line is found on the page, in order" (page.YOf 0 = 0.0f && page.YOf 4 > page.YOf 2 && page.YOf 8 > page.YOf 5)
+
+    let spans = MarkdownTint.spans Theme.dark nodes' source
+    let look (line: int) = [ for t in spans line -> t.From, t.To, t.Font ]
+    check "a heading is strong, its marker is not" (look 0 = [ 0, 2, ValueNone; 2, 19, ValueSome(Face.make true false true) ])
+    check "bold text is bold, its stars are markers" (look 2 = [ 6, 8, ValueNone; 8, 12, ValueSome(Face.make true false true); 12, 14, ValueNone ])
+
+    let placed = ResizeArray<Pos * bool>()
+    let ticked = ResizeArray<int>()
+    let ui = mkUi ()
+    let scene =
+        MarkdownView.view ui "md" "Preview"
+            { MarkdownView.make page nodes' source with
+                Width = 200.0f; Height = 400.0f; Size = 10.0f; OnPlace = (fun p e -> placed.Add((p, e))); OnTask = ticked.Add }
+    check "preview: a named region" ((find "md" scene).Role = Role.Region)
+    let box = page.Decorations |> Seq.pick (fun d -> match d with CheckMark(r, _, _) -> Some r | _ -> None)
+    let d = Hit.Dispatcher()
+    let shown = resolved scene
+    let tap (x: float32) (y: float32) =
+        d.Handle(shown, PointerDown(Vec2.create x y, 0)) |> ignore
+        d.Handle(shown, PointerUp(Vec2.create x y, 0)) |> ignore
+    tap (box.X + 14.0f + 5.0f) (box.Y + 14.0f + 5.0f)
+    check "preview: a press on a task box ticks its line" (List.ofSeq ticked = [ 4 ] && placed.Count = 0)
+    let b = page.Fragments |> Array.find (fun f -> f.Text = "bold")
+    tap (b.X + 14.0f + 1.0f) (b.Y + 14.0f + 5.0f)
+    check "preview: a press on text places the caret there" (List.ofSeq placed = [ at b.Line b.Col, false ])
+
 let suites : Test list =
     [ testList "Widgets"
         [ section "Theme contrast" contrastTests
@@ -1098,6 +1330,7 @@ let suites : Test list =
           section "The compact shell" compactShellTests
           section "A touch screen" touchTests
           section "Boxes" boxTests
+          section "What a thumb works" thumbTests
           section "Tree" treeTests
           section "The grid" gridTests
           section "A field with a caret and a selection" editFieldTests
@@ -1106,4 +1339,7 @@ let suites : Test list =
           section "Typed text" textTests
           section "The host" hostTests
           section "Charts" chartTests
-          section "Property widgets" propertiesTests ] ]
+          section "Property widgets" propertiesTests
+          section "The code editor" editorTests
+          section "The split pane" splitTests
+          section "Markdown" markdownTests ] ]

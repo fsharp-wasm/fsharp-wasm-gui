@@ -2,4 +2,4 @@
 module FSharp.Gui.Tests.Program
 
 [<EntryPoint>]
-let main _ = if Wasmecto.Runner.runAll (fun line -> printfn "%s" line) WidgetTests.suites = 0 then 0 else 1
+let main _ = if Wasmecto.Runner.runAll (fun line -> printfn "%s" line) (WidgetTests.suites @ PlanningTests.suites) = 0 then 0 else 1

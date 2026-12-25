@@ -2,6 +2,8 @@
   <Folder Name="/src/">
     <Project Path="src/FSharp.Gui/FSharp.Gui.fsproj" />
     <Project Path="src/FSharp.Gui.Charts/FSharp.Gui.Charts.fsproj" />
+    <Project Path="src/FSharp.Gui.Markdown/FSharp.Gui.Markdown.fsproj" />
+    <Project Path="src/FSharp.Gui.Brand/FSharp.Gui.Brand.fsproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/FSharp.Gui.Tests/FSharp.Gui.Tests.fsproj" />

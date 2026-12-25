@@ -23,6 +23,10 @@ module Chart =
 
     /// The chart of `spec` in a box of `w` by `h`, in the colours of the page's theme.  `hidden` are the names of the series that are switched off; the pointer is where it is over the chart (local to it:
     /// keep it in the model, and it lights what is under it and shows its card); `onPointer` hears it move and leave, `onToggle` the name of a legend item that was pressed.
-    let view (ui: Ui<'m>) (hidden: string list) (pointer: Vec2 option) (onPointer: Vec2 option -> unit) (onToggle: string -> unit) (spec: Spec) (w: float32) (h: float32) : Scene =
-        let plan = Plot.plan { View.make w h (ChartTheme.ofTheme ui.Theme) with Hidden = List.toArray hidden } spec
+    let viewWith (colors: FSharp.Graphics.Charts.Theme) (hidden: string list) (pointer: Vec2 option) (onPointer: Vec2 option -> unit) (onToggle: string -> unit) (spec: Spec) (w: float32) (h: float32) : Scene =
+        let plan = Plot.plan { View.make w h colors with Hidden = List.toArray hidden } spec
         Plot.interactive plan onPointer onToggle (Plot.scene plan plan.Target pointer)
+
+    /// `viewWith` in the colours of the page's theme (a chart on a panel wants another ground: give `viewWith` the colours).
+    let view (ui: Ui<'m>) (hidden: string list) (pointer: Vec2 option) (onPointer: Vec2 option -> unit) (onToggle: string -> unit) (spec: Spec) (w: float32) (h: float32) : Scene =
+        viewWith (ChartTheme.ofTheme ui.Theme) hidden pointer onPointer onToggle spec w h
