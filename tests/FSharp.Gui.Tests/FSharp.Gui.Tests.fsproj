@@ -10,13 +10,18 @@
   <ItemGroup>
     <Compile Include="WidgetTests.fs" />
     <Compile Include="PlanningTests.fs" />
+    <Compile Include="AccountTests.fs" />
     <Compile Include="Program.fs" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../../src/FSharp.Gui/FSharp.Gui.fsproj" />
     <ProjectReference Include="../../src/FSharp.Gui.Charts/FSharp.Gui.Charts.fsproj" />
+    <ProjectReference Include="../../src/FSharp.Gui.Document/FSharp.Gui.Document.fsproj" />
     <ProjectReference Include="../../src/FSharp.Gui.Markdown/FSharp.Gui.Markdown.fsproj" />
+    <ProjectReference Include="../../src/FSharp.Gui.Qr/FSharp.Gui.Qr.fsproj" />
+    <ProjectReference Include="../../src/FSharp.Gui.Accounts/FSharp.Gui.Accounts.fsproj" />
+    <PackageReference Include="FSharp.Wasm.Info.Markdown" />
     <ProjectReference Include="../../src/FSharp.Gui.Brand/FSharp.Gui.Brand.fsproj" />
-    <ProjectReference Include="../../lib/wasmecto/src/Wasmecto.fsproj" />
+    <PackageReference Include="Wasmecto" />
   </ItemGroup>
 </Project>

@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The review of a text in FSharp.Gui: the comments beside it (tree, box, card), the revision that came back from a model, and the export.  Any application that has a `Review` of
+       FSharp.Wasm.Review gets them; the application keeps the editor of the text. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <RootNamespace>FSharp.Gui.Review</RootNamespace>
+    <AssemblyName>FSharp.Gui.Review</AssemblyName>
+    <Optimize>true</Optimize>
+    <NuGetAudit>false</NuGetAudit>
+    <IsPackable>true</IsPackable>
+    <Description>Comments on a text in the widget toolkit: a comment tree under the headings, a box to write them in, the revision of a model checked comment by comment, and the export. Runs under .NET and as WebAssembly GC.</Description>
+    <PackageTags>review;comments;annotations;gui;fsharp;webassembly;wasmgc</PackageTags>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="Panel.fs" />
+    <Compile Include="PanelView.fs" />
+    <Compile Include="Revision.fs" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../FSharp.Gui/FSharp.Gui.fsproj" />
+    <ProjectReference Include="../FSharp.Gui.Document/FSharp.Gui.Document.fsproj" />
+    <PackageReference Include="FSharp.Wasm.Data" />
+    <PackageReference Include="FSharp.Wasm.Edit" />
+    <PackageReference Include="FSharp.Wasm.Markdown" />
+    <PackageReference Include="FSharp.Wasm.Info.Markdown" />
+    <PackageReference Include="FSharp.Wasm.Review" />
+  </ItemGroup>
+</Project>

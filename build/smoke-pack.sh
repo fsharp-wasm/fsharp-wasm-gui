@@ -8,12 +8,13 @@
 # earlier run cannot be what is tested.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-VERSION="${1:?usage: smoke-pack.sh <version>}"
+VERSION="${1:?usage: smoke-pack.sh <version> [feed of the layers below, for a version that is not released]}"
+LAYERS="${2:+<add key=\"layers\" value=\"$(cd "$2" && pwd)\"/>}"
 DIR="$(mktemp -d)"; trap 'rm -rf "$DIR"' EXIT
 export NUGET_PACKAGES="$DIR/packages"
 cd "$DIR"
 cat > nuget.config <<XML
-<configuration><packageSources><clear/><add key="local" value="$ROOT/dist/nupkg"/><add key="layers" value="$ROOT/dist/layer-feed"/><add key="nuget.org" value="https://api.nuget.org/v3/index.json"/></packageSources></configuration>
+<configuration><packageSources><clear/><add key="local" value="$ROOT/dist/nupkg"/>$LAYERS<add key="nuget.org" value="https://api.nuget.org/v3/index.json"/></packageSources></configuration>
 XML
 cat > Smoke.fsproj <<XML
 <Project Sdk="Microsoft.NET.Sdk">

@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- A document of the information graph on a page of FSharp.Gui: a rendered view whose every character knows its place in the source.  What is read into elements is shown by it; the format is
+       the application's choice. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <RootNamespace>FSharp.Gui</RootNamespace>
+    <AssemblyName>FSharp.Gui.Document</AssemblyName>
+    <Optimize>true</Optimize>
+    <NuGetAudit>false</NuGetAudit>
+    <IsPackable>true</IsPackable>
+    <Description>A document view for the widget toolkit: any document of FSharp.Wasm.Info set on a page, with source positions (select and mark in the view). Runs under .NET and as WebAssembly GC.</Description>
+    <PackageTags>document;view;gui;fsharp;webassembly;wasmgc</PackageTags>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="DocumentPage.fs" />
+    <Compile Include="DocumentView.fs" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../FSharp.Gui/FSharp.Gui.fsproj" />
+    <PackageReference Include="FSharp.Wasm.Graph" />
+    <PackageReference Include="FSharp.Wasm.Info" />
+  </ItemGroup>
+</Project>

@@ -7,5 +7,4 @@ Provenance: FSharp.Gui (Theme, Csg, Memo, Ui, Widgets, Properties, Tabs, Grid) a
 history up to the move (2026-12-04, fsharp-wasm-graphics 149e95e) is in that repository.
 
 Components that are not part of this work and keep their own licence:
-  lib/graphics, lib/fsharp-wasm-core, lib/wasmecto   git submodules (Apache-2.0)
 (The compiler, fsharp-wasm, is not part of this repository; it is used as a release binary or a checkout.)

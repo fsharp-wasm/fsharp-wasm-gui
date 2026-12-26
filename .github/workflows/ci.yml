@@ -10,68 +10,65 @@ on:
 permissions:
   contents: read
 
-env:
-  # the compiler the suites are compiled with (a fsharp-wasm revision; replace by a release binary when there is one)
-  COMPILER_REF: 51a941c46a15418428e519736cdca6679b6009a1
 
 jobs:
   # The libraries and their suites under .NET.
   dotnet:
     runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        # main and a pull request into main: the versions the repository names; everything else also against the latest layers (tools/fw/latest.sh)
+        fw: ${{ fromJSON(github.ref_name != 'main' && github.base_ref != 'main' && '["pinned","latest"]' || '["pinned"]') }}
     steps:
       - uses: actions/checkout@v6
-        with:
-          submodules: true
       - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: '10.0.x'
+      - name: The latest layers
+        if: matrix.fw == 'latest'
+        run: |
+          git clone -q --depth 1 --branch develop https://github.com/fsharp-wasm/fsharp-wasm-core "$RUNNER_TEMP/fw/fsharp-wasm-core"
+          bash "$RUNNER_TEMP/fw/fsharp-wasm-core/tools/fw/latest.sh" --fetch >> "$GITHUB_ENV"
       - name: Build
-        run: source build/env.sh && dotnet build FSharp.Gui.slnx -c Release
+        run: dotnet build FSharp.Gui.slnx -c Release
       - name: Suites under .NET
         run: bash build/test.sh dotnet
 
   # The same suites compiled by fsharp-wasm to WebAssembly GC and run in Node; the demos as modules, driven in Chromium.
   wasm:
     runs-on: ubuntu-24.04   # Playwright does not support chromium on ubuntu-latest (26.04) yet
+    strategy:
+      fail-fast: false
+      matrix:
+        # main and a pull request into main: the versions the repository names; everything else also against the latest layers (tools/fw/latest.sh)
+        fw: ${{ fromJSON(github.ref_name != 'main' && github.base_ref != 'main' && '["pinned","latest"]' || '["pinned"]') }}
     steps:
       - uses: actions/checkout@v6
-        with:
-          submodules: true
 
-      - name: Compiler checkout
+      # the runner of the suites compiled to WebAssembly (tests/Wasm of the compiler's release tag); the compiler itself is the tool of .config/dotnet-tools.json
+      - name: Runner of the WebAssembly suites
         uses: actions/checkout@v6
         with:
           repository: fsharp-wasm/fsharp-wasm
-          ref: ${{ env.COMPILER_REF }}
+          ref: v0.2.2-preview
           path: compiler
-      - name: Compiler submodules
-        run: git -C compiler submodule update --init --depth 1 vendor/Fable vendor/fsharp core
-
+          sparse-checkout: |
+            tests/Wasm
+            tests/HostInterop
       - uses: actions/setup-node@v6
         with:
           node-version: '22'
 
-      # vendor/fsharp pins the 10.0.3xx SDK band (no roll-forward): 10.0.303 builds the patched F# compiler.  The build is cached per revision of that submodule.
-      - name: Patched F# compiler (cache)
-        id: fsc
-        uses: actions/cache@v5
-        with:
-          path: compiler/vendor/fsharp/artifacts/bin/fsc/Release/net10.0
-          key: fsc-${{ runner.os }}-${{ hashFiles('compiler/.gitmodules') }}-${{ env.COMPILER_REF }}
       - uses: actions/setup-dotnet@v5
         with:
-          dotnet-version: |
-            10.0.303
-            10.0.x
-      - name: Patched F# compiler (build)
-        if: steps.fsc.outputs.cache-hit != 'true'
-        working-directory: compiler/vendor/fsharp
-        run: |
-          mkdir -p artifacts
-          ./build/build.sh -c Release
-          test -f artifacts/bin/fsc/Release/net10.0/fsc.dll
-
+          dotnet-version: '10.0.x'
       # a fixed version (the one the checks were made with); no call to the GitHub API, whose unauthenticated limit failed this step on main
+      - name: The latest layers
+        if: matrix.fw == 'latest'
+        run: |
+          git clone -q --depth 1 --branch develop https://github.com/fsharp-wasm/fsharp-wasm-core "$RUNNER_TEMP/fw/fsharp-wasm-core"
+          bash "$RUNNER_TEMP/fw/fsharp-wasm-core/tools/fw/latest.sh" --fetch >> "$GITHUB_ENV"
       - name: Install wasm-tools
         env:
           WASM_TOOLS: 1.263.0
@@ -83,6 +80,5 @@ jobs:
       - name: Suites as WebAssembly GC
         env:
           FSHARP_WASM_DIR: ${{ github.workspace }}/compiler
-          FSHARP_COMPILER: ${{ github.workspace }}/compiler/vendor/fsharp/artifacts/bin/fsc/Release/net10.0/fsc.dll
         run: bash build/test.sh wasm
 

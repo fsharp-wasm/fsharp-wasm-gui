@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The accounts of an application on the screen: the form of a purpose, the card of the space and its code, the people and the audit log.  Who may do what, the sealing and the
+       exchange are FSharp.Wasm.Accounts; the application keeps the words and the messages. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <RootNamespace>FSharp.Gui.Accounts</RootNamespace>
+    <AssemblyName>FSharp.Gui.Accounts</AssemblyName>
+    <Optimize>true</Optimize>
+    <NuGetAudit>false</NuGetAudit>
+    <IsPackable>true</IsPackable>
+    <Description>Sign-in and account forms, the card of a space and its code, the list of people and the audit log, over FSharp.Wasm.Accounts, in the widget toolkit. Runs under .NET and as WebAssembly GC.</Description>
+    <PackageTags>accounts;login;users;audit;gui;fsharp;webassembly;wasmgc</PackageTags>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="Form.fs" />
+    <Compile Include="Views.fs" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../FSharp.Gui/FSharp.Gui.fsproj" />
+    <PackageReference Include="FSharp.Wasm.Data" />
+    <PackageReference Include="FSharp.Wasm.Edit" />
+    <PackageReference Include="FSharp.Wasm.Accounts" />
+  </ItemGroup>
+</Project>
