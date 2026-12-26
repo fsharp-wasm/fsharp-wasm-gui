@@ -50,6 +50,29 @@ module Toast =
         let act (a: SemanticAction) = match a with SemanticAction.Activate -> onClose () | _ -> ()
         Ui.semantic ui id Role.Button message (fun s -> s) act (Ui.interactive ui id onClose face)
 
+    /// A line in passing, that goes by itself (see `Timer`): a pill as wide as its text, at most `room`.  It takes no press of its own.  The scene and its width.
+    let pill (ui: Ui<'m>) (room: float32) (message: string) : Scene * float32 =
+        let th = ui.Theme
+        let text = Ui.ellipsis ui th.FontSize (room - 32.0f) message
+        let w = Ui.textWidth ui th.FontSize text + 32.0f
+        Group [ rectangle { bounds 0.0f 0.0f w 38.0f; radius 19.0f; fill th.SurfaceRaised; stroke th.Border 1.0f; shadow 0 8 24 (rgba 0 0 0 150) }
+                shift 16.0f 11.0f (Text(text, Ui.textStyle ui th.FontSize th.Text)) ], w
+
+    /// How long a passing line has stood.  A host asks on every frame; `life` in milliseconds.
+    type Timer(life: float32) =
+        let mutable seen : (string * float32) voption = ValueNone
+
+        /// Whether the line that is shown now has had its time.  Another line starts anew.
+        member _.Expired(message: string voption, time: float32) : bool =
+            match message, seen with
+            | ValueSome m, ValueSome(m', at) when m = m' -> time - at > life
+            | ValueSome m, _ ->
+                seen <- ValueSome(m, time)
+                false
+            | ValueNone, _ ->
+                seen <- ValueNone
+                false
+
 /// A panel as wide as it is told, around what it holds.
 module Surface =
     let view (ui: Ui<'m>) (width: float32) (body: Scene) : Scene =

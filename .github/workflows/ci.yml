@@ -12,7 +12,7 @@ permissions:
 
 env:
   # the compiler the suites are compiled with (a fsharp-wasm revision; replace by a release binary when there is one)
-  COMPILER_REF: bfa6619bd950010120668a2ca8180ac94da4f798
+  COMPILER_REF: 96986d3101646643dc2adb062a29807c485382ea
 
 jobs:
   # The libraries and their suites under .NET.

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- 2026-12-25: `FSharp.Gui.Accounts`, a project of its own: the forms of sign-in and accounts, the card of a space, the people and the audit log over `FSharp.Wasm.Accounts`; `TextField.viewLine`, a line written by keys alone, which may be a secret.
+- 2026-12-25: `FSharp.Gui.Qr`, a project of its own: `QrView.view`, a QR code on the screen (the core moves to the commit that has `FSharp.Wasm.Qr`).
+- 2026-12-25: **for document applications**: `FSharp.Gui.Document` (any `FSharp.Wasm.Info` document set on a page, with source positions), `FSharp.Gui.Review` (comments column, revision dialog,
+  export page), `FSharp.Gui.Markdown` (now the source colours only: `MarkdownView`/`MarkdownPage` are `DocumentView`/`DocumentPage`, fed by `FSharp.Wasm.Info.Markdown`); `CodeEditor`, `SplitPane`, `Dialog`, `Shortcuts`, `DocumentList`, `Editing`, `Button.wrap`, `Toast.pill` and `Toast.Timer`, `Latest`.
+
 - 2026-12-25: **packages**: `build/pack.sh` packs `FSharp.Gui`, `FSharp.Gui.Charts` and `FSharp.Gui.Brand` (every project that says IsPackable), `build/smoke-pack.sh` restores them in a new project, and `.github/workflows/release.yml` pushes them to nuget.org (dry run without a version; a push waits until the layers below are there at the same version).  Measured: packed from the pinned layers and restored into an empty packages folder, 2026-12-25; nothing published.
 
 - 2026-12-24: `Toolbar.tooltip`, the name and the key of the tool under the pointer, held inside the window.

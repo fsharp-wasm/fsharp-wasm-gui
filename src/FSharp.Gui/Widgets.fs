@@ -138,6 +138,20 @@ module Button =
             buttons |> List.fold (fun (acc, x) (id, p) -> Scene.translate x 0.0f (view ui id p) :: acc, x + width ui p + gap) ([], 0.0f)
         Group(List.rev placed), max 0.0f (ends - gap)
 
+    /// Buttons from the left, going on to the next line where the width ends: the scene and its height.  Each comes with its id.  Tighter than a form's, so that a row of actions stays one row in a
+    /// narrow column.
+    let wrap (ui: Ui<'m>) (width: float32) (buttons: (string * Props) list) : Scene * float32 =
+        let ui = { ui with Theme = { ui.Theme with PadX = min ui.Theme.PadX 11.0f } }
+        let gap = 6.0f
+        let h = ui.Theme.ControlHeight
+        let placed, _, y =
+            buttons
+            |> List.fold (fun (acc, x, y) (id, p: Props) ->
+                let w = Ui.textWidth ui ui.Theme.FontSize p.Text + ui.Theme.PadX * 2.0f
+                let x, y = if x > 0.0f && x + w > width then 0.0f, y + h + gap else x, y
+                Scene.translate x y (view ui id p) :: acc, x + w + gap, y) ([], 0.0f, 0.0f)
+        Group(List.rev placed), (if buttons.IsEmpty then 0.0f else y + h)
+
 module CheckBox =
     /// A box and its label, one target of at least 24 px (WCAG 2.5.8); the label is the accessible name.
     let view (ui: Ui<'m>) (id: string) (label: string) (value: bool) (onChange: bool -> unit) : Scene =
@@ -273,6 +287,30 @@ module Slider =
 
 module TextField =
     type Props = { Value: string; Placeholder: string; Width: float32 }
+
+    /// A line that the application writes by keys alone, as a form of accounts does: the box, the text or one bullet for each of its characters, and the caret.  `name` is said to a
+    /// screen reader; the value of a secret is not.  Where text is selected or the platform's own input element edits it, `viewEditing` is the field.
+    let viewLine (ui: Ui<'m>) (id: string) (name: string) (secret: bool) (placeholder: string) (value: string) (caret: int) (active: bool) (width: float32) (onPress: unit -> unit) : Scene =
+        let th = ui.Theme
+        let h = th.ControlHeight
+        let shown = if secret then System.String('•', value.Length) else value
+        let inner = width - 24.0f
+        let caretAt = Ui.textWidth ui th.FontSize (shown.Substring(0, min caret shown.Length))
+        // the text moves left so that the caret stays in the box
+        let offset = max 0.0f (caretAt - inner)
+        let line (color: Color) (s: string) = Text(s, Ui.textStyle ui th.FontSize color)
+        let ty = (h - th.FontSize * 1.2f) * 0.5f
+        let border = if active then th.Focus elif Ui.isHover ui id then th.Text else th.Control
+        let face =
+            Group [ rectangle { bounds 0.0f 0.0f width h; radius th.Radius; fill th.Background; stroke border (if active then 2.0f else 1.0f) }
+                    Scene.translate 12.0f 0.0f
+                        (Clip(Rect.create 0.0f 0.0f (inner + 2.0f) h,
+                              Group [ (if shown = "" then Scene.translate 0.0f ty (line th.TextMuted (Ui.ellipsis ui th.FontSize inner placeholder))
+                                       else Scene.translate (-offset) ty (line th.Text shown))
+                                      (if active then rectangle { bounds (caretAt - offset) 8.0f 1.5f (h - 16.0f); fill th.Text } else Empty) ])) ]
+        let act (a: SemanticAction) = match a with SemanticAction.Activate -> onPress () | _ -> ()
+        Cursor(CursorKind.Text,
+               Ui.semantic ui id Role.TextBox name (fun s -> { s with Value = (if secret then "" else value) }) act (Ui.interactive ui id onPress face))
 
     /// A field whose caret and selection are the application's: `Caret` is where typing goes and `Anchor` where the selection began (equal: none), both positions between the UTF-16 units of
     /// `Value` (the model is `TextBuf` of FSharp.Wasm.Edit; the gui is told the positions and does not depend on it).

@@ -21,8 +21,10 @@
     <Compile Include="Tabs.fs" />
     <Compile Include="Toolbar.fs" />
     <Compile Include="Tree.fs" />
+    <Compile Include="DocumentList.fs" />
     <Compile Include="Grid.fs" />
     <Compile Include="Commands.fs" />
+    <Compile Include="Dialog.fs" />
     <Compile Include="Shell.fs" />
     <Compile Include="Tiles.fs" />
     <Compile Include="Board.fs" />
@@ -33,6 +35,7 @@
     <Compile Include="Viewport.fs" />
     <Compile Include="TextMetrics.fs" />
     <Compile Include="TextFlow.fs" />
+    <Compile Include="TextEdit.fs" />
     <Compile Include="CodeEditor.fs" />
     <Compile Include="Touch.fs" />
   </ItemGroup>

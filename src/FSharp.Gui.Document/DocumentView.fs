@@ -5,14 +5,14 @@ open FSharp.Graphics.Core
 open FSharp.Graphics.Scene
 open FSharp.Graphics.SceneDsl
 open FSharp.Wasm.Edit
-open FSharp.Wasm.Markdown
+open FSharp.Wasm.Info
 
 /// The rendered document: scrolled, selected and marked like the source, because every character of it knows where it stands there.  Only the rows that are seen are drawn.
-module MarkdownView =
+module DocumentView =
 
     type Props =
-        { Page: MarkdownPage
-          Nodes: Node list
+        { Page: DocumentPage
+          Document: Element
           Source: string[]
           Width: float32
           Height: float32
@@ -28,8 +28,8 @@ module MarkdownView =
           /// A press on the box of a task of that source line.
           OnTask: int -> unit }
 
-    let make (page: MarkdownPage) (nodes: Node list) (source: string[]) : Props =
-        { Page = page; Nodes = nodes; Source = source; Width = 400.0f; Height = 300.0f; Scroll = 0.0f; Size = 14.0f; Marks = []; Selection = (Pos.zero, Pos.zero)
+    let make (page: DocumentPage) (document: Element) (source: string[]) : Props =
+        { Page = page; Document = document; Source = source; Width = 400.0f; Height = 300.0f; Scroll = 0.0f; Size = 14.0f; Marks = []; Selection = (Pos.zero, Pos.zero)
           OnScroll = ignore; OnPlace = (fun _ _ -> ()); OnMark = ignore; OnTask = ignore }
 
     [<Literal>]
@@ -52,7 +52,7 @@ module MarkdownView =
         let th = ui.Theme
         let page = p.Page
         let inner = max 80.0f (p.Width - Pad * 2.0f - Viewport.BarWidth)
-        page.Arrange(p.Nodes, p.Source, inner, p.Size)
+        page.Arrange(p.Document, p.Source, inner, p.Size)
         let total = page.Height + Pad * 2.0f
         let selFrom, selTo = p.Selection
         let content (scroll: float32) : Scene =
