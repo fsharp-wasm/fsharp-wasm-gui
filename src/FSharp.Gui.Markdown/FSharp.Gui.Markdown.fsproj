@@ -16,6 +16,6 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../FSharp.Gui/FSharp.Gui.fsproj" />
-    <ProjectReference Include="$(FSharpWasmCoreRoot)/FSharp.Wasm.Markdown/FSharp.Wasm.Markdown.fsproj" />
+    <PackageReference Include="FSharp.Wasm.Markdown" />
   </ItemGroup>
 </Project>

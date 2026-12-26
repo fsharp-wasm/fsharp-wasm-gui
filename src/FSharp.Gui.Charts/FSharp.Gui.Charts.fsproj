@@ -16,7 +16,7 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../FSharp.Gui/FSharp.Gui.fsproj" />
-    <ProjectReference Include="$(FSharpGraphicsRoot)/src/FSharp.Graphics.Charts/FSharp.Graphics.Charts.fsproj" />
-    <ProjectReference Include="$(FSharpGraphicsRoot)/src/FSharp.Graphics.Plot/FSharp.Graphics.Plot.fsproj" />
+    <PackageReference Include="FSharp.Graphics.Charts" />
+    <PackageReference Include="FSharp.Graphics.Plot" />
   </ItemGroup>
 </Project>

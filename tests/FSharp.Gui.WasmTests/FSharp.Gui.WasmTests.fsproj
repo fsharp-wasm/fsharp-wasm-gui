@@ -6,7 +6,6 @@
     <LangVersion>preview</LangVersion>
     <NuGetAudit>false</NuGetAudit>
     <NoWarn>$(NoWarn);NU1900;NETSDK1188</NoWarn>
-    <FSHARP_WASM_CORE_DIR Condition="'$(FSHARP_WASM_CORE_DIR)' == ''">$(MSBuildThisFileDirectory)../../lib/fsharp-wasm-core</FSHARP_WASM_CORE_DIR>
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../FSharp.Gui.Tests/WidgetTests.fs" />
@@ -21,8 +20,8 @@
     <ProjectReference Include="../../src/FSharp.Gui.Markdown/FSharp.Gui.Markdown.fsproj" />
     <ProjectReference Include="../../src/FSharp.Gui.Qr/FSharp.Gui.Qr.fsproj" />
     <ProjectReference Include="../../src/FSharp.Gui.Accounts/FSharp.Gui.Accounts.fsproj" />
-    <ProjectReference Include="$(FSharpWasmCoreRoot)/FSharp.Wasm.Info.Markdown/FSharp.Wasm.Info.Markdown.fsproj" />
+    <PackageReference Include="FSharp.Wasm.Info.Markdown" />
     <ProjectReference Include="../../src/FSharp.Gui.Brand/FSharp.Gui.Brand.fsproj" />
-    <ProjectReference Include="../../lib/wasmecto/src/Wasmecto.fsproj" />
+    <PackageReference Include="Wasmecto" />
   </ItemGroup>
 </Project>
