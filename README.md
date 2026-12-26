@@ -43,12 +43,14 @@ and a widget is a function from a model and a theme to a scene.
 ## Build and test
 
 ```bash
-git submodule update --init      # lib/graphics, lib/fsharp-wasm-core, lib/wasmecto
+dotnet tool restore              # the compiler (FSharp.Wasm.Cli), at the version of .config/dotnet-tools.json
 bash build/test.sh dotnet        # the suites under .NET
-bash build/test.sh wasm          # the same suites as WebAssembly GC, in Node (FSHARP_WASM_BIN or FSHARP_WASM_DIR, and wasm-tools)
+bash build/test.sh wasm          # the same suites as WebAssembly GC, in Node (wasm-tools, and FSHARP_WASM_DIR: a checkout of fsharp-wasm for the runner of the suites)
 ```
 
-Applications that use it take it as a submodule next to `lib/graphics` and name both in the environment (`FSHARP_GRAPHICS_DIR`, `FSHARP_WASM_CORE_DIR`), so that one copy of each is built.
+No submodules: the layers below (fsharp-wasm-core, fsharp-wasm-graphics, GlyphAura) are packages at the version `FwVersion` names (`Directory.Build.targets`).  To change one of them and this repository in
+one go, build against the latest state instead: `eval "$(bash ../fsharp-wasm-core/tools/fw/latest.sh --export)"` (AGENTS.md of the compiler repository, section 16); CI runs both ways on `develop`.
+An application takes the GUI as a package, `FSharp.Gui`, at the same version.
 
 ## Licence
 

@@ -19,10 +19,10 @@
   <ItemGroup>
     <ProjectReference Include="../FSharp.Gui/FSharp.Gui.fsproj" />
     <ProjectReference Include="../FSharp.Gui.Document/FSharp.Gui.Document.fsproj" />
-    <ProjectReference Include="$(FSharpWasmCoreRoot)/FSharp.Wasm.Data/FSharp.Wasm.Data.fsproj" />
-    <ProjectReference Include="$(FSharpWasmCoreRoot)/FSharp.Wasm.Edit/FSharp.Wasm.Edit.fsproj" />
-    <ProjectReference Include="$(FSharpWasmCoreRoot)/FSharp.Wasm.Markdown/FSharp.Wasm.Markdown.fsproj" />
-    <ProjectReference Include="$(FSharpWasmCoreRoot)/FSharp.Wasm.Info.Markdown/FSharp.Wasm.Info.Markdown.fsproj" />
-    <ProjectReference Include="$(FSharpWasmCoreRoot)/FSharp.Wasm.Review/FSharp.Wasm.Review.fsproj" />
+    <PackageReference Include="FSharp.Wasm.Data" />
+    <PackageReference Include="FSharp.Wasm.Edit" />
+    <PackageReference Include="FSharp.Wasm.Markdown" />
+    <PackageReference Include="FSharp.Wasm.Info.Markdown" />
+    <PackageReference Include="FSharp.Wasm.Review" />
   </ItemGroup>
 </Project>

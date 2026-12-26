@@ -17,8 +17,8 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../FSharp.Gui/FSharp.Gui.fsproj" />
-    <ProjectReference Include="$(FSharpWasmCoreRoot)/FSharp.Wasm.Data/FSharp.Wasm.Data.fsproj" />
-    <ProjectReference Include="$(FSharpWasmCoreRoot)/FSharp.Wasm.Edit/FSharp.Wasm.Edit.fsproj" />
-    <ProjectReference Include="$(FSharpWasmCoreRoot)/FSharp.Wasm.Accounts/FSharp.Wasm.Accounts.fsproj" />
+    <PackageReference Include="FSharp.Wasm.Data" />
+    <PackageReference Include="FSharp.Wasm.Edit" />
+    <PackageReference Include="FSharp.Wasm.Accounts" />
   </ItemGroup>
 </Project>

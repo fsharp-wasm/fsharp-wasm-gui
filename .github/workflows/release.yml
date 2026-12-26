@@ -5,7 +5,7 @@ name: Release
 # The tests of the commit are CI's (read before the tag is made); this workflow packs and restores what it made.
 # FSharp.Gui builds on fsharp-wasm-graphics (Math, Core, Primitives, Scene, SceneDsl, Charts, Plot) and on FSharp.Wasm.Edit of fsharp-wasm-core, by the same version: those are released first,
 # with the same tag, and a push here waits until nuget.org has them (a package whose dependency cannot be restored is worse than no package).  The pack and the smoke test use the
-# packages of the pinned submodules lib/fsharp-wasm-core and lib/graphics, so a dry run works before that release exists.
+# packages of the layers below (a dry run packs them itself, from their main), so it works before that release exists.
 # A release is made by "Run workflow" on main with the input `version` (X.Y.Z or X.Y.Z-suffix): the run does everything below and makes the tag v<version> itself, with the GitHub
 # release, once the packages are pushed (a run that fails before that leaves no tag, and can be run again).  Pushing a tag v<version> on main by hand does the same.
 # Run without a version it is a dry run: everything but the push, the release and the tag, and the files uploaded as an artifact.
@@ -33,7 +33,6 @@ jobs:
       - uses: actions/checkout@v6
         with:
           fetch-depth: 0
-          submodules: true
 
       - name: The version, and whether this is a release
         id: version
@@ -63,15 +62,20 @@ jobs:
         with:
           dotnet-version: '10.0.x'
 
-      # packing the pinned graphics layer needs its GlyphAura (FSharp.Graphics.Host), and nothing else of what it carries
-      - name: The nested submodule that the graphics pack needs
-        run: git -C lib/graphics submodule update --init lib/GlyphAura
+      # A dry run has no release of the layers below to restore: they are packed here at this version, from their main (tools/fw/feed.sh of fsharp-wasm-core).
+      - name: The layers below, packed (a dry run only)
+        if: steps.version.outputs.release != 'true'
+        run: |
+          fw="$RUNNER_TEMP/fw"
+          for r in fsharp-wasm-core fsharp-glyph-aura fsharp-wasm-graphics; do git clone -q --depth 1 --branch main "https://github.com/fsharp-wasm/$r" "$fw/$r"; done
+          FW_SELF="$PWD" bash "$fw/fsharp-wasm-core/tools/fw/feed.sh" "${{ steps.version.outputs.version }}"
+          echo "RestoreAdditionalProjectSources=$HOME/.fsharp-wasm/feed" >> "$GITHUB_ENV"
 
       - name: Pack
         run: bash build/pack.sh "${{ steps.version.outputs.version }}"
 
       - name: Smoke test (the packages as a new project restores them)
-        run: bash build/smoke-pack.sh "${{ steps.version.outputs.version }}"
+        run: bash build/smoke-pack.sh "${{ steps.version.outputs.version }}" ${RestoreAdditionalProjectSources:+"$RestoreAdditionalProjectSources"}
 
       - uses: actions/upload-artifact@v7
         with:
