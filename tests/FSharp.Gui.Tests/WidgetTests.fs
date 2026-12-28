@@ -987,6 +987,19 @@ let gridTests () =
         | Transform(_, c) | Clip(_, c) | Reactive(_, c) | Semantic(_, c) -> overOneLine c
         | _ -> false
     check "grid: a cell and a header show one line, never the top of a second" (not (overOneLine scene))
+    // what does not fit is cut with a sign that it was, never dropped word by word ("Kaunda Hamoonga" must not read "Kaunda")
+    let long = "Kaunda Hamoonga of the Kingfishers, who is away this week"
+    let named : Grid.Line = { Label = long; Level = 0; Group = false; Open = false }
+    let cut = Grid.view (mkUi ()) "grid" "Ledger" { props (sel 0 0) with Corner = long; Row = (fun _ -> named); Col = (fun _ -> named); Cell = fun _ _ -> { Text = long; Muted = false; Left = true } }
+    let rec clipped (s: Scene) : (float32 * string * TextStyle) list =
+        match s with
+        | Clip(r, Text(t, st)) -> [ r.W, t, st ]
+        | Group cs -> List.collect clipped cs
+        | Transform(_, c) | Clip(_, c) | Reactive(_, c) | Semantic(_, c) -> clipped c
+        | _ -> []
+    check "grid: a text that does not fit ends with an ellipsis and fits its cell, its header and its corner"
+        (let all = clipped cut
+         not all.IsEmpty && all |> List.forall (fun (w, t, st) -> t.EndsWith "…" && ui.Text.Layout(t, st, 0.0f).Width <= w + 0.01f))
     let g = find "grid" scene
     check "grid: a region of its own, named, with the selected cell as its value" (g.Role = Role.Grid && g.Name = "Ledger" && g.Value = "Row 4, Col 2: 402")
     check "grid: the keys are in its description" (g.Description.Contains "Arrow keys")

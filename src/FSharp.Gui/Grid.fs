@@ -186,8 +186,11 @@ module Grid =
         let bw = bodyWidth f
         let bh = bodyHeight f
         let fs = th.FontSize
-        // a cell is one line: what does not fit wraps, and the clip cuts exactly there
+        // a cell is one line: what does not fit is cut at a character and ends with an ellipsis (a word dropped without a sign reads as another name)
         let lineH = fs * (Ui.textStyle ui fs th.Text).LineHeight
+        let oneLine (room: float32) (style: TextStyle) (text: string) : Scene =
+            let room = Scalar.max' 0.0f room
+            Clip(Rect.create 0.0f 0.0f room lineH, Text(Ui.ellipsis ui fs room text, style))
         let ty = (m.RowHeight - fs * 1.2f) * 0.5f
         // the lines and columns that are in the window, and where they start
         let r0 = int (s.OffsetY / m.RowHeight)
@@ -229,7 +232,7 @@ module Grid =
                             let inset = if dot.IsSome then 14.0f else 0.0f
                             if dot.IsSome then
                                 yield rectangle { bounds (colX j + 9.0f) (y + m.RowHeight * 0.5f - 4.0f) 8.0f 8.0f; radius 4.0f; fill dot.Value }
-                            yield shift (colX j + 8.0f + inset) (y + ty) (Clip(Rect.create 0.0f 0.0f (m.ColWidth - 16.0f - inset) lineH, Text(cell.Text, (if cell.Left then left else right) (if cell.Muted then th.TextMuted else th.Text))))
+                            yield shift (colX j + 8.0f + inset) (y + ty) (oneLine (m.ColWidth - 16.0f - inset) ((if cell.Left then left else right) (if cell.Muted then th.TextMuted else th.Text)) cell.Text)
                 for j in 0 .. nc - 1 do
                     yield rectangle { bounds (colX j + m.ColWidth - 1.0f) 0.0f 1.0f bh; fill th.Border }
                 // a range: the part of it that is in the window, tinted and framed; the cell with the cursor is drawn over it
@@ -257,7 +260,7 @@ module Grid =
                     let indent = 10.0f + float32 line.Level * 16.0f
                     if line.Group then yield caret line.Open th.Text (indent) (y + m.RowHeight * 0.5f)
                     let at = indent + 16.0f
-                    yield shift at (y + ty) (Clip(Rect.create 0.0f 0.0f (Scalar.max' 0.0f (m.HeaderWidth - at - 8.0f)) lineH, Text(line.Label, left th.Text)))
+                    yield shift at (y + ty) (oneLine (m.HeaderWidth - at - 8.0f) (left th.Text) line.Label)
                 yield rectangle { bounds (m.HeaderWidth - 1.0f) 0.0f 1.0f bh; fill th.Border }
             ]
 
@@ -277,7 +280,7 @@ module Grid =
                     // the room of a mark is kept only where there is one
                     let marked = sortedUp.IsSome || line.Group
                     let room = m.ColWidth - (if marked then 32.0f else 16.0f)
-                    yield shift (x + (if marked && not atLeft then 24.0f else 8.0f)) hy (Clip(Rect.create 0.0f 0.0f room lineH, Text(line.Label, (if atLeft then left else right) th.Text)))
+                    yield shift (x + (if marked && not atLeft then 24.0f else 8.0f)) hy (oneLine room ((if atLeft then left else right) th.Text) line.Label)
                     yield rectangle { bounds (x + m.ColWidth - 1.0f) 0.0f 1.0f m.HeaderHeight; fill th.Border }
                 yield rectangle { bounds 0.0f (m.HeaderHeight - 1.0f) bw 1.0f; fill th.Border }
             ]
@@ -285,7 +288,7 @@ module Grid =
         let corner =
             Group [
                 rectangle { bounds 0.0f 0.0f m.HeaderWidth m.HeaderHeight; fill th.SurfaceRaised }
-                shift 10.0f ((m.HeaderHeight - fs * 1.2f) * 0.5f) (Clip(Rect.create 0.0f 0.0f (m.HeaderWidth - 20.0f) lineH, Text(p.Corner, left th.TextMuted)))
+                shift 10.0f ((m.HeaderHeight - fs * 1.2f) * 0.5f) (oneLine (m.HeaderWidth - 20.0f) (left th.TextMuted) p.Corner)
                 rectangle { bounds 0.0f (m.HeaderHeight - 1.0f) m.HeaderWidth 1.0f; fill th.Border }
                 rectangle { bounds (m.HeaderWidth - 1.0f) 0.0f 1.0f m.HeaderHeight; fill th.Border }
             ]

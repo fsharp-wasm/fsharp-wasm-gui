@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- 2026-12-28: `Grid`: a cell, row label, column header or corner whose text does not fit is cut at a character and ends with an ellipsis; it was wrapped and clipped, so a name lost its last word without a sign (found in a school's register on a phone).
 - 2026-12-26: **no submodules**: fsharp-wasm-core, fsharp-wasm-graphics, GlyphAura and Wasmecto are packages at one version (`FwVersion`), the compiler is the .NET tool of `.config/dotnet-tools.json`, `build/pack.sh` packs a release at its own version, and the release workflow's dry run packs the layers below itself.  CI builds `pinned` (main) and `latest` (develop; `tools/fw/latest.sh` of fsharp-wasm-core).
 - 2026-12-25: `FSharp.Gui.Accounts`, a project of its own: the forms of sign-in and accounts, the card of a space, the people and the audit log over `FSharp.Wasm.Accounts`; `TextField.viewLine`, a line written by keys alone, which may be a secret.
 - 2026-12-25: `FSharp.Gui.Qr`, a project of its own: `QrView.view`, a QR code on the screen (the core moves to the commit that has `FSharp.Wasm.Qr`).
