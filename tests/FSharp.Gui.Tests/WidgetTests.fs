@@ -926,6 +926,22 @@ let thumbTests () =
     check "tab bar: the items are tabs, the menu button is gone" (tabs |> Array.exists (fun x -> x.Id = "app/nav/orders" && x.Role = Role.Tab && x.Name = "Orders, 2 waiting") && not (tabs |> Array.exists (fun x -> x.Id = "app/menu")))
     (find "app/nav/orders" shell).Act SemanticAction.Activate
     check "tab bar: a tap goes there" (selected.Value = "orders")
+    // more items than a bar holds: four are named, the rest are behind "More", which opens the drawer above the bar
+    let drawn = ref false
+    let many =
+        { frame with
+            Items = frame.Items @ [ item "stock" "Stock" (Some { Count = 3; Tone = Shell.Alert }); item "settings" "Settings" None ]
+            Tabs = [ "orders"; "home" ]; OnDrawer = (fun v -> drawn.Value <- v) }
+    let closed = Shell.view ui "app" many phone Empty
+    let bar = nodes closed
+    check "tab bar: the named items are the tabs, in the order they are named" ((bar |> Array.filter (fun x -> x.Role = Role.Tab) |> Array.map (fun x -> x.Id)) = [| "app/nav/orders"; "app/nav/home" |])
+    check "tab bar: what waits behind More is counted on it" ((find "app/more-tab" closed).Name = "More, 3 waiting")
+    (find "app/more-tab" closed).Act SemanticAction.Activate
+    check "tab bar: More opens the drawer" drawn.Value
+    let opened = Shell.view ui "app" { many with DrawerOpen = true } phone Empty
+    check "tab bar: the drawer has every item, with ids of its own" (nodes opened |> Array.exists (fun x -> x.Id = "app/more/nav/settings"))
+    (find "app/more/nav/settings" opened).Act SemanticAction.Activate
+    check "tab bar: a choice in the drawer goes there and closes it" (selected.Value = "settings" && not drawn.Value)
 
 // ── 8. the grid ────────────────────────────────────────────────────────────
 let gridFrame : Grid.Frame = { Rows = 1000; Cols = 12; Width = 240.0f + 4.0f * 112.0f; Height = 32.0f + 10.0f * 28.0f; Metrics = Grid.metrics }

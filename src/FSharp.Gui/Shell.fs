@@ -53,8 +53,10 @@ module Shell =
           /// changes every second and would be read out every second.  The live region is in the scene with or without the text and with or without the status bar (a phone has none): a region has to be
           /// there before its text changes for the change to be heard.
           Announce: string
-          /// On a narrow window: the items are a bar at the foot of the window, where the thumb is, instead of a drawer behind a menu button.  For five items at the most.
+          /// On a narrow window: the items are a bar at the foot of the window, where the thumb is, instead of a drawer behind a menu button.  For five items at the most, or name four of them in `Tabs`.
           TabBar: bool
+          /// The ids of the items on the bar, in its order; every item that is not named is behind a tab "More" that opens the drawer.  Empty: every item is a tab.
+          Tabs: string list
           /// On a narrow window (see `compactBelow`) the navigation is a drawer that the menu button opens: whether it is open, and what opening and closing it does.
           DrawerOpen: bool
           OnDrawer: bool -> unit
@@ -66,7 +68,7 @@ module Shell =
 
     let make (title: string) (items: NavItem list) (selected: string) (onSelect: string -> unit) : Frame =
         { Title = title; Subtitle = ""; Brand = Empty; Header = []; Items = items; Selected = selected; OnSelect = onSelect
-          Collapsed = false; Banner = Empty; BannerHeight = 0.0f; Left = []; Right = []; Announce = ""; TabBar = false; DrawerOpen = false; OnDrawer = ignore; Headings = []; Scroll = 0.0f; OnScroll = ignore }
+          Collapsed = false; Banner = Empty; BannerHeight = 0.0f; Left = []; Right = []; Announce = ""; TabBar = false; Tabs = []; DrawerOpen = false; OnDrawer = ignore; Headings = []; Scroll = 0.0f; OnScroll = ignore }
 
     let headerHeight : float32 = 52.0f
     let statusHeight : float32 = 28.0f
@@ -113,7 +115,14 @@ module Shell =
     let private maxScroll (f: Frame) (height: float32) : float32 = max 0.0f (snd (offsets f) + 12.0f - height)
 
     let private navHeight (f: Frame) (window: Vec2) : float32 =
-        max 0.0f (window.Y - headerHeight - (if isCompact window then 0.0f else f.BannerHeight + statusHeight))
+        max 0.0f (window.Y - headerHeight - (if isCompact window then (if f.TabBar then tabBarHeight else 0.0f) else f.BannerHeight + statusHeight))
+
+    /// The items on the bar of a phone, and those behind "More".
+    let private barItems (f: Frame) : NavItem list * NavItem list =
+        if f.Tabs.IsEmpty then f.Items, []
+        else
+            f.Tabs |> List.choose (fun t -> f.Items |> List.tryFind (fun i -> i.Id = t)),
+            f.Items |> List.filter (fun i -> not (List.contains i.Id f.Tabs))
 
     /// The scroll that has the item `id` in view (with its heading), by the least that does it.
     let reveal (f: Frame) (window: Vec2) (id: string) : float32 =
@@ -335,15 +344,15 @@ module Shell =
                          Group left
                          Group right ])
 
-    /// The drawer of a compact window, under the header (whose menu button stays where it is and closes it): a scrim over the page that closes it on a tap, and the navigation with the status of the
-    /// plant at its foot.  A choice closes it.
+    /// The drawer of a compact window, under the header: a scrim over the page that closes it on a tap, and the navigation with the status of the plant at its foot.  A choice closes it.
+    /// What opened it (the menu button, or the tab "More") takes the focus back; beside a bar of tabs the drawer ends above the bar and its items have ids of their own.
     let private drawer (ui: Ui<'m>) (id: string) (f: Frame) (window: Vec2) : Scene =
         let th = ui.Theme
         let w = drawerWidth window
-        let height = max 0.0f (window.Y - headerHeight)
+        let height = navHeight f window
         let close () =
             f.OnDrawer false
-            Ui.focusOn ui (id + "/menu")
+            Ui.focusOn ui (id + (if f.TabBar then "/more-tab" else "/menu"))
         let inDrawer = { f with Collapsed = false; OnSelect = (fun target -> f.OnSelect target; close ()) }
         let chips = f.Left @ f.Right
         // the chips have their own place below the navigation, which scrolls in what is left
@@ -353,48 +362,73 @@ module Shell =
         shift 0.0f headerHeight
             (Semantic(Semantics.create (id + "/drawer") Role.Region "Navigation",
                       Group [ scrim
-                              navigation ui id inDrawer w (max 0.0f (height - foot))
+                              navigation ui (if f.TabBar then id + "/more" else id) inDrawer w (max 0.0f (height - foot))
                               shift 0.0f (height - foot)
                                   (Group [ rectangle { bounds 0.0f 0.0f w foot; fill th.Surface }
                                            rectangle { bounds 0.0f 0.0f w 1.0f; fill th.Border } ])
                               Group status ]))
 
-    /// The items side by side, each a picture over its name; the one that is selected has a mark over it.
+    /// Three dots, 24 by 24: what there is more of.
+    let private dots (color: Color) : Scene =
+        Group [ for k in 0 .. 2 -> rectangle { bounds (2.0f + float32 k * 8.0f) 10.0f 4.0f 4.0f; radius 2.0f; fill color } ]
+
+    /// The items side by side, each a picture over its name; the one that is selected has a mark over it.  The items that `Tabs` leaves out are behind a last tab, "More".
     let private tabBar (ui: Ui<'m>) (id: string) (f: Frame) (width: float32) : Scene =
         let th = ui.Theme
-        let ids = f.Items |> List.map (fun i -> i.Id)
-        let w = width / float32 (max 1 f.Items.Length)
+        let shown, rest = barItems f
+        let ids = shown |> List.map (fun i -> i.Id)
+        let count = shown.Length + (if rest.IsEmpty then 0 else 1)
+        let w = width / float32 (max 1 count)
         let px = th.FontSize - 4.0f
+        let face (tid: string) (selected: bool) (icon: Scene) (title: string) (badge: Badge option) : Scene =
+            Group [ rectangle { bounds 0.0f 0.0f w tabBarHeight; fill (if Ui.isPressed ui tid then th.SurfaceRaised else Color.Transparent) }
+                    (if selected then rectangle { bounds (w * 0.5f - 20.0f) 0.0f 40.0f 3.0f; radius 1.5f; fill th.Indicator } else Empty)
+                    shift ((w - 24.0f) * 0.5f) 11.0f icon
+                    shift ((w - Ui.textWidth ui px title) * 0.5f) 41.0f (Text(title, Ui.textStyle ui px (if selected then th.Text else th.TextMuted)))
+                    (match badge with
+                     | Some b when b.Count > 0 -> shift (w * 0.5f + 6.0f) 5.0f (fst (countPill ui b))
+                     | _ -> Empty)
+                    Ui.focusRing ui tid w tabBarHeight 8.0f ]
+        let named (title: string) (badge: Badge option) : string =
+            match badge with
+            | Some b when b.Count > 0 -> title + ", " + string b.Count + " waiting"
+            | _ -> title
+        let choose (target: string) () =
+            if f.DrawerOpen then f.OnDrawer false
+            f.OnSelect target
         let tab (i: int) (item: NavItem) : Scene =
             let tid = id + "/nav/" + item.Id
-            let selected = (item.Id = f.Selected)
+            let selected = item.Id = f.Selected && not f.DrawerOpen
             let go (k: int) = match List.tryItem k ids with Some target -> f.OnSelect target | None -> ()
-            let face =
-                Group [ rectangle { bounds 0.0f 0.0f w tabBarHeight; fill (if Ui.isPressed ui tid then th.SurfaceRaised else Color.Transparent) }
-                        (if selected then rectangle { bounds (w * 0.5f - 20.0f) 0.0f 40.0f 3.0f; radius 1.5f; fill th.Indicator } else Empty)
-                        shift ((w - 24.0f) * 0.5f) 11.0f item.Icon
-                        shift ((w - Ui.textWidth ui px item.Title) * 0.5f) 41.0f (Text(item.Title, Ui.textStyle ui px (if selected then th.Text else th.TextMuted)))
-                        (match item.Badge with
-                         | Some b when b.Count > 0 -> shift (w * 0.5f + 6.0f) 5.0f (fst (countPill ui b))
-                         | _ -> Empty)
-                        Ui.focusRing ui tid w tabBarHeight 8.0f ]
             let act (a: SemanticAction) =
                 match a with
-                | SemanticAction.Activate -> f.OnSelect item.Id
+                | SemanticAction.Activate -> choose item.Id ()
                 | SemanticAction.Increment -> go (i + 1)
                 | SemanticAction.Decrement -> go (i - 1)
                 | SemanticAction.First -> go 0
                 | SemanticAction.Last -> go (ids.Length - 1)
                 | _ -> ()
-            let name =
-                match item.Badge with
-                | Some b when b.Count > 0 -> item.Title + ", " + string b.Count + " waiting"
-                | _ -> item.Title
-            Ui.semantic ui tid Role.Tab name (fun s -> { s with Selected = selected; Focusable = selected }) act (Ui.interactive ui tid (fun () -> f.OnSelect item.Id) face)
+            Ui.semantic ui tid Role.Tab (named item.Title item.Badge) (fun s -> { s with Selected = selected; Focusable = selected }) act
+                (Ui.interactive ui tid (choose item.Id) (face tid selected item.Icon item.Title item.Badge))
+        let more () : Scene =
+            let tid = id + "/more-tab"
+            let selected = f.DrawerOpen || not (List.contains f.Selected ids)
+            let toggle () = f.OnDrawer(not f.DrawerOpen)
+            // what waits behind the tab is counted on it, in the colour of the first that waits
+            let waiting = rest |> List.choose (fun i -> i.Badge) |> List.filter (fun b -> b.Count > 0)
+            let badge = waiting |> List.tryHead |> Option.map (fun b -> { b with Count = waiting |> List.sumBy (fun x -> x.Count) })
+            let act (a: SemanticAction) =
+                match a with
+                | SemanticAction.Activate -> toggle ()
+                | SemanticAction.Dismiss -> if f.DrawerOpen then f.OnDrawer false
+                | _ -> ()
+            Ui.semantic ui tid Role.Button (named "More" badge) (fun s -> { s with Expanded = ValueSome f.DrawerOpen }) act
+                (Ui.interactive ui tid toggle (face tid selected (dots (if selected then th.Indicator else th.TextMuted)) "More" badge))
         Semantic(Semantics.create (id + "/nav") Role.TabList "Areas",
                  Group ([ rectangle { bounds 0.0f 0.0f width tabBarHeight; fill th.Surface }
                           rectangle { bounds 0.0f 0.0f width 1.0f; fill th.Border } ]
-                        @ (f.Items |> List.mapi (fun i item -> shift (float32 i * w) 0.0f (tab i item)))))
+                        @ (shown |> List.mapi (fun i item -> shift (float32 i * w) 0.0f (tab i item)))
+                        @ (if rest.IsEmpty then [] else [ shift (float32 shown.Length * w) 0.0f (more ()) ])))
 
     /// The whole window: the page is clipped to its place and is a tab panel named after the item that is selected.  The page is laid out from its own origin: its width and height are the ones of `content`.
     /// A window narrower than `compactBelow` gets the compact frame: a menu button instead of the navigation, which opens as a drawer over the page, and no status bar (its chips are at the foot of the drawer).
@@ -412,7 +446,8 @@ module Shell =
                   header ui id f window.X false
                   shift 0.0f (window.Y - statusHeight) (status ui id f window.X) ]
         let narrow =
-            if compact && f.TabBar then [ shift 0.0f headerHeight f.Banner; header ui id f window.X true; shift 0.0f (window.Y - tabBarHeight) (tabBar ui id f window.X) ]
+            if compact && f.TabBar then
+                [ shift 0.0f headerHeight f.Banner; header ui id f window.X true; (if f.DrawerOpen then drawer ui id f window else Empty); shift 0.0f (window.Y - tabBarHeight) (tabBar ui id f window.X) ]
             elif compact then [ shift 0.0f headerHeight f.Banner; header ui id f window.X true; (if f.DrawerOpen then drawer ui id f window else Empty) ]
             else []
         Group ([ rectangle { bounds 0.0f 0.0f window.X window.Y; fill th.Background }
