@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- 2026-12-28: `Form.Day`: a date field with a calendar (paged by months and years, today framed, Today and Clear) that still takes a typed date.  `Form.State` names the new field `Month`.
 - 2026-12-28: `Shell.Frame.Tabs`: on a phone with `TabBar`, the named items are the tabs and every other one is behind a last tab "More", which opens the drawer above the bar (its badges counted on the tab).  A record built without `Shell.make` names the new field.
 - 2026-12-28: `Grid`: a cell, row label, column header or corner whose text does not fit is cut at a character and ends with an ellipsis; it was wrapped and clipped, so a name lost its last word without a sign (found in a school's register on a phone).
 - 2026-12-26: **no submodules**: fsharp-wasm-core, fsharp-wasm-graphics, GlyphAura and Wasmecto are packages at one version (`FwVersion`), the compiler is the .NET tool of `.config/dotnet-tools.json`, `build/pack.sh` packs a release at its own version, and the release workflow's dry run packs the layers below itself.  CI builds `pinned` (main) and `latest` (develop; `tools/fw/latest.sh` of fsharp-wasm-core).
