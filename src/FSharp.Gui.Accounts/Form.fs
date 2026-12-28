@@ -17,6 +17,8 @@ type AccountForm =
       Inputs: AccountInput list
       Focus: int
       Error: string
+      /// the passwords stand in the clear: the person asked to see what they type
+      Revealed: bool
       /// the answer is being waited for
       Busy: bool }
 
@@ -27,6 +29,7 @@ module AccountForm =
           Inputs = [ for f in fields -> { Key = f.Key; Label = f.Label; Text = TextBuf.create f.Value; Secret = f.Secret; Options = f.Options } ]
           Focus = 0
           Error = ""
+          Revealed = false
           Busy = false }
 
     /// A field of the application's own, before the one called `before` (at the end when there is none).

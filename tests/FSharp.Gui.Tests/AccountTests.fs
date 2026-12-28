@@ -4,6 +4,9 @@ module FSharp.Gui.Tests.AccountTests
 open Wasmecto
 open FSharp.Gui
 open FSharp.Wasm.Accounts
+open FSharp.Math
+open FSharp.Graphics.Core
+open FSharp.Graphics.Scene
 
 let private field key options value : FormField = { Key = key; Label = key; Secret = key = "password"; Options = options; Value = value }
 let private form () =
@@ -36,4 +39,17 @@ let suites : Test list =
             let keys f = [ for i in f.Inputs -> i.Key ]
             Expect.equal (keys (AccountForm.insert "password" staff (form ()))) [ "name"; "role"; "staff"; "password" ] "before"
             Expect.equal (keys (AccountForm.insert "none" staff (form ()))) [ "name"; "role"; "password"; "staff" ] "at the end"
+
+        testCase "a password is shown when the person asks, and hidden again" <| fun () ->
+            let state = ref (form ())
+            let ui = { Theme = Theme.dark; Text = TextEngine.approximate; State = UiState.empty; Time = 0.0f; Lift = id; Send = ignore<UiMsg> }
+            let button () =
+                AccountViews.form ui (Vec2.create 390.0f 844.0f) { Title = "Sign in"; About = []; Action = "Sign in" } state.Value (fun f -> state.Value <- f) ignore None
+                |> SemanticTree.walk
+                |> Array.find (fun s -> s.Id = "dialog-password/reveal")
+            Expect.equal ((button ()).Name, state.Value.Revealed) ("Show", false) "hidden at first"
+            (button ()).Act SemanticAction.Activate
+            Expect.equal ((button ()).Name, state.Value.Revealed, state.Value.Focus) ("Hide", true, 2) "shown, with the caret in that field"
+            (button ()).Act SemanticAction.Activate
+            Expect.isFalse state.Value.Revealed "hidden again"
     ] ]
