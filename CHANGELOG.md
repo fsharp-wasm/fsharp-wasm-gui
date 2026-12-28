@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- 2026-12-28: `TextField.viewSecret`: a password field with a Show/Hide button; the account forms use it (`AccountForm.Revealed`).
 - 2026-12-28: `Form.Day`: a date field with a calendar (paged by months and years, today framed, Today and Clear) that still takes a typed date.  `Form.State` names the new field `Month`.
 - 2026-12-28: `Shell.Frame.Tabs`: on a phone with `TabBar`, the named items are the tabs and every other one is behind a last tab "More", which opens the drawer above the bar (its badges counted on the tab).  A record built without `Shell.make` names the new field.
 - 2026-12-28: `Grid`: a cell, row label, column header or corner whose text does not fit is cut at a character and ends with an ellipsis; it was wrapped and clipped, so a name lost its last word without a sign (found in a school's register on a phone).
