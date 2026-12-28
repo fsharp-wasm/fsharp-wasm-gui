@@ -308,6 +308,10 @@ module Grid =
                     yield rectangle { bounds (m.HeaderWidth + (bw - w) * (s.OffsetX / maxX)) (f.Height - 7.0f) w 4.0f; radius 2.0f; fill thumb }
             ]
 
+        // the headers and the lit cells are square: paint what lies outside the rounded corners in the colour of the page behind (a ring as wide as the radius, cut at the frame)
+        let corners =
+            let r = th.Radius
+            Clip(Rect.create 0.0f 0.0f f.Width f.Height, rectangle { bounds (-0.5f * r) (-0.5f * r) (f.Width + r) (f.Height + r); radius (1.5f * r); stroke th.Background r })
         let drawn =
             Group [
                 rectangle { bounds 0.0f 0.0f f.Width f.Height; radius th.Radius; fill th.Surface }
@@ -316,6 +320,7 @@ module Grid =
                 Clip(Rect.create m.HeaderWidth 0.0f bw m.HeaderHeight, shift m.HeaderWidth 0.0f colHeader)
                 corner
                 bars
+                corners
                 rectangle { bounds 0.5f 0.5f (f.Width - 1.0f) (f.Height - 1.0f); radius th.Radius; stroke th.Border 1.0f }
                 Ui.focusRing ui id f.Width f.Height th.Radius
             ]
