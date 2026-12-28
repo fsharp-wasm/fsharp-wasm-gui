@@ -57,7 +57,7 @@ module Tabs =
         let total = items |> List.sumBy (fun (_, _, w) -> w)
         let ids = items |> List.map (fun (t, _, _) -> t.Id)
         let at = ids |> List.tryFindIndex (fun i -> i = p.Selected)
-        let go (i: int) = match List.tryItem i ids with Some target -> p.OnSelect target | None -> ()
+        let go (i: int) = match List.tryItem i ids with Some target -> Ui.focusOn ui (id + "/" + target); p.OnSelect target | None -> ()
         let ty = (h - 3.0f - th.FontSize * 1.2f) * 0.5f
         let tabScene (i: int) ((t: Tab), (x: float32), (w: float32)) : Scene =
             let tid = id + "/" + t.Id

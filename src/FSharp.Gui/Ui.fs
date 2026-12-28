@@ -13,6 +13,8 @@ type UiState =
       Focus: string option
       /// the widget that has the focus because it was pressed, not because a key moved the focus there
       Tapped: string option
+      /// the widget a key (or the application) has just moved the focus to: the host scrolls it into view before the next scene
+      Reveal: string voption
       Shift: bool
       /// what points, where the platform says it (`Host.Finger`): a finger, or a mouse or pen
       Finger: bool voption }
@@ -29,7 +31,7 @@ type UiMsg =
     | Finger of bool
 
 module UiState =
-    let empty = { Hover = None; Pressed = None; Focus = None; Tapped = None; Shift = false; Finger = ValueNone }
+    let empty = { Hover = None; Pressed = None; Focus = None; Tapped = None; Reveal = ValueNone; Shift = false; Finger = ValueNone }
 
     let update (s: UiState) (m: UiMsg) : UiState =
         match m with
@@ -37,7 +39,9 @@ module UiState =
         | UiMsg.Unhover id -> if s.Hover = Some id then { s with Hover = None } else s
         | UiMsg.Press id   -> { s with Pressed = Some id }
         | UiMsg.Release    -> { s with Pressed = None }
-        | UiMsg.Focus id   -> { s with Focus = Some id; Tapped = (if s.Pressed = Some id then Some id else None) }
+        | UiMsg.Focus id   ->
+            let tapped = s.Pressed = Some id
+            { s with Focus = Some id; Tapped = (if tapped then Some id else None); Reveal = (if tapped then ValueNone else ValueSome id) }
         | UiMsg.Blur       -> { s with Focus = None; Tapped = None }
         | UiMsg.Shift v    -> { s with Shift = v }
         | UiMsg.Finger v   -> { s with Finger = ValueSome v }
@@ -201,7 +205,8 @@ module Ui =
             emit ui (UiMsg.Focus next.Id)
             true
         | "Enter" | "Space" ->
-            if isRole Role.Button || isRole Role.CheckBox || isRole Role.Switch || isRole Role.Option || isRole Role.ComboBox || isRole Role.Tab || isRole Role.TreeItem
+            // a text box that is only read is opened by them; one that is written has claimed them (`rootClaiming`)
+            if isRole Role.Button || isRole Role.CheckBox || isRole Role.Switch || isRole Role.Option || isRole Role.ComboBox || isRole Role.Tab || isRole Role.TreeItem || isRole Role.TextBox
             then act SemanticAction.Activate
             else false
         | "Down" when isRole Role.TreeItem -> act SemanticAction.Increment
@@ -210,8 +215,12 @@ module Ui =
         | "Left" when isRole Role.TreeItem -> act SemanticAction.Collapse
         | "Left" when inToolbar -> act SemanticAction.Decrement
         | "Right" when inToolbar -> act SemanticAction.Increment
-        | "Left" | "Down" -> if isRole Role.Slider || isRole Role.ComboBox || isRole Role.Region || isRole Role.Tab then act SemanticAction.Decrement else false
-        | "Right" | "Up" -> if isRole Role.Slider || isRole Role.ComboBox || isRole Role.Region || isRole Role.Tab then act SemanticAction.Increment else false
+        | "Left" | "Right" | "Up" | "Down" ->
+            // a slider grows to the right and upwards; a list, a strip of tabs and a region are read to the right and downwards
+            let forward = key = "Right" || key = (if isRole Role.Slider then "Up" else "Down")
+            if isRole Role.Slider || isRole Role.ComboBox || isRole Role.Region || isRole Role.Tab then
+                act (if forward then SemanticAction.Increment else SemanticAction.Decrement)
+            else false
         | "Home" -> if isRole Role.Slider || isRole Role.Region || isRole Role.Tab || isRole Role.TreeItem || inToolbar then act SemanticAction.First else false
         | "End" -> if isRole Role.Slider || isRole Role.Region || isRole Role.Tab || isRole Role.TreeItem || inToolbar then act SemanticAction.Last else false
         | "Escape" ->

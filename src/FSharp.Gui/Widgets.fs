@@ -498,6 +498,7 @@ module ScrollView =
             | SemanticAction.Decrement -> p.OnScroll (Scalar.clamp 0.0f maxOff (off - 36.0f))
             | SemanticAction.First -> p.OnScroll 0.0f
             | SemanticAction.Last -> p.OnScroll maxOff
+            | SemanticAction.SetValue at -> p.OnScroll (Scalar.clamp 0.0f maxOff at)
             | _ -> ()
         // a finger (or a mouse) that is pressed on the region and moves drags the content with it.  The press and the offset it began at are kept in the handler of the frame the press was in, which the
         // dispatcher keeps until the release; a press that a widget in the content takes (a button, a row) is that widget's and does not scroll

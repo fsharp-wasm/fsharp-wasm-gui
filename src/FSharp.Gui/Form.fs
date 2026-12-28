@@ -198,7 +198,21 @@ module Form =
             | Choice options ->
                 let opened = p.State.Open = Some f.Id
                 let toggle () = settle { start with Open = (if opened then None else Some f.Id) }
-                let head = button fid f.Label Role.ComboBox toggle (box fid (if f.Value = "" then "—" else f.Value) (f.Value = "") chevron) f.Value
+                // the arrows turn the choice where it stands, as they do in a select of the platform
+                let turn (by: int) () =
+                    let at = options |> List.tryFindIndex (fun o -> o = f.Value) |> Option.defaultValue (if by > 0 then -1 else options.Length)
+                    match List.tryItem (at + by) options with
+                    | Some o -> p.OnCommit f.Id o
+                    | None -> ()
+                let act (a: SemanticAction) =
+                    match a with
+                    | SemanticAction.Activate -> toggle ()
+                    | SemanticAction.Increment -> turn 1 ()
+                    | SemanticAction.Decrement -> turn -1 ()
+                    | _ -> ()
+                let head =
+                    Ui.semantic ui fid Role.ComboBox f.Label (fun x -> { x with Value = f.Value }) act
+                        (Ui.interactive ui fid toggle (box fid (if f.Value = "" then "—" else f.Value) (f.Value = "") chevron))
                 let list =
                     if not opened then Empty
                     else

@@ -268,7 +268,7 @@ module Shell =
         let tid = id + "/nav/" + item.Id
         let selected = (item.Id = f.Selected)
         let hot = Ui.isHover ui tid
-        let go (k: int) = match List.tryItem k ids with Some target -> f.OnSelect target | None -> ()
+        let go (k: int) = match List.tryItem k ids with Some target -> Ui.focusOn ui (id + "/nav/" + target); f.OnSelect target | None -> ()
         let title = Text(item.Title, Ui.textStyle ui th.FontSize (if selected then th.Text else th.TextMuted))
         let hint = if f.Collapsed || item.Hint = "" then Empty else shift (w - 14.0f - Ui.textWidth ui (th.FontSize - 3.0f) item.Hint) (textTop (th.FontSize - 3.0f) itemHeight) (Text(item.Hint, Ui.textStyle ui (th.FontSize - 3.0f) th.TextMuted))
         let face =
@@ -399,7 +399,7 @@ module Shell =
         let tab (i: int) (item: NavItem) : Scene =
             let tid = id + "/nav/" + item.Id
             let selected = item.Id = f.Selected && not f.DrawerOpen
-            let go (k: int) = match List.tryItem k ids with Some target -> f.OnSelect target | None -> ()
+            let go (k: int) = match List.tryItem k ids with Some target -> Ui.focusOn ui (id + "/nav/" + target); f.OnSelect target | None -> ()
             let act (a: SemanticAction) =
                 match a with
                 | SemanticAction.Activate -> choose item.Id ()

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- 2026-12-28: **keyboard**: Enter opens a text field that is only read; Up and Down walk tabs, lists and scroll regions in reading order, and the focus goes with the chosen tab or page; a form's choice turns under the arrows; what the focus moves to is scrolled into view (`Host`, with `SemanticNode.Laid` of fsharp-wasm-graphics).
 - 2026-12-28: a grid's square headers no longer stick out of its rounded corners; a scroll region no longer cuts the outline of a widget at its edge.
 - 2026-12-28: `TextField.viewSecret`: a password field with a Show/Hide button; the account forms use it (`AccountForm.Revealed`).
 - 2026-12-28: `Form.Day`: a date field with a calendar (paged by months and years, today framed, Today and Clear) that still takes a typed date.  `Form.State` names the new field `Month`.
