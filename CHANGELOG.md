@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- 2026-12-28: a grid's square headers no longer stick out of its rounded corners; a scroll region no longer cuts the outline of a widget at its edge.
 - 2026-12-28: `TextField.viewSecret`: a password field with a Show/Hide button; the account forms use it (`AccountForm.Revealed`).
 - 2026-12-25: `FSharp.Gui.Accounts`, a project of its own: the forms of sign-in and accounts, the card of a space, the people and the audit log over `FSharp.Wasm.Accounts`; `TextField.viewLine`, a line written by keys alone, which may be a secret.
 - 2026-12-25: `FSharp.Gui.Qr`, a project of its own: `QrView.view`, a QR code on the screen (the core moves to the commit that has `FSharp.Wasm.Qr`).

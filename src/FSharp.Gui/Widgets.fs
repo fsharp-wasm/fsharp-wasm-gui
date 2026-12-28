@@ -487,7 +487,8 @@ module ScrollView =
                 // the area the region answers for (a press on it focuses it, the wheel scrolls it) is BELOW the content: a picked shape hides what is under it, so above the
                 // content it would take every press and the widgets inside could not be reached
                 rectangle { bounds 0.0f 0.0f p.Width p.Height; fill Color.Transparent }
-                Clip(Rect.create 0.0f 0.0f p.Width p.Height, Scene.translate 0.0f (-off) content)
+                // wider than the region by the outline of a widget at its edge (half of a 2 px stroke lies outside the box it belongs to)
+                Clip(Rect.create -2.0f -2.0f (p.Width + 4.0f) (p.Height + 2.0f), Scene.translate 0.0f (-off) content)
                 bar
                 Ui.focusRing ui id p.Width p.Height 4.0f
             ]
