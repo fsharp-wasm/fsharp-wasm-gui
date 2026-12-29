@@ -139,6 +139,9 @@ module Ui =
             rectangle { bounds 1.0f 1.0f (w - 2.0f) (h - 2.0f); radius corner; stroke ui.Theme.Focus 2.0f }
         else Empty
 
+    /// A text box that is only shown: Enter and Space open it (`Activate`).  One that is written is not marked, and keeps both for the application.
+    let closed (s: Semantics) : Semantics = { s with Expanded = ValueSome false }
+
     /// Describes a widget to assistive technology.  The keyboard focus of the platform and the toolkit's follow each other
     /// through `Focus` / `Blur`; `act` handles the rest (`Activate`, `Increment`, …).
     let semantic (ui: Ui<'m>) (id: string) (role: Role) (name: string) (configure: Semantics -> Semantics)
@@ -205,8 +208,9 @@ module Ui =
             emit ui (UiMsg.Focus next.Id)
             true
         | "Enter" | "Space" ->
-            // a text box that is only read is opened by them; one that is written has claimed them (`rootClaiming`)
-            if isRole Role.Button || isRole Role.CheckBox || isRole Role.Switch || isRole Role.Option || isRole Role.ComboBox || isRole Role.Tab || isRole Role.TreeItem || isRole Role.TextBox
+            // of the text boxes only a closed one (`closed`): a box that is written types a space and ends or breaks its line with them, which is the application's to do
+            let opens = isRole Role.TextBox && focused |> Option.exists (fun s -> s.Expanded = ValueSome false)
+            if opens || isRole Role.Button || isRole Role.CheckBox || isRole Role.Switch || isRole Role.Option || isRole Role.ComboBox || isRole Role.Tab || isRole Role.TreeItem
             then act SemanticAction.Activate
             else false
         | "Down" when isRole Role.TreeItem -> act SemanticAction.Increment

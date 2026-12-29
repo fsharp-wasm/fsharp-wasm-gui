@@ -97,7 +97,9 @@ module Form =
     let private optionHeight : float32 = 30.0f
 
     let private button (ui: Ui<'m>) (fid: string) (name: string) (role: Role) (selected: bool) (onPress: unit -> unit) (face: Scene) (value: string) : Scene =
-        Ui.semantic ui fid role name (fun x -> { x with Value = value; Selected = selected }) (fun a -> match a with SemanticAction.Activate -> onPress () | _ -> ())
+        // a field that looks like a text box here is one that is not written yet
+        let shown (x: Semantics) = let x = { x with Value = value; Selected = selected } in if role = Role.TextBox then Ui.closed x else x
+        Ui.semantic ui fid role name shown (fun a -> match a with SemanticAction.Activate -> onPress () | _ -> ())
             (Ui.interactive ui fid onPress face)
 
     let private stroked (a: float32 * float32) (b: float32 * float32) (color: Color) : Scene =

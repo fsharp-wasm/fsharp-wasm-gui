@@ -4,10 +4,12 @@ module FSharp.Gui.Tests.KeyboardTests
 open FSharp.Math
 open FSharp.Graphics.Core
 open FSharp.Graphics.Scene
+open FSharp.Graphics.SceneDsl
+open FSharp.Wasm.Edit
 open Wasmecto
 open FSharp.Gui
 
-type private Model = { Page: string; Offset: float32; Pressed: string list; Form: Form.State; Kind: string }
+type private Model = { Page: string; Offset: float32; Pressed: string list; Form: Form.State; Kind: string; Keys: string list }
 
 type private Msg =
     | Open of string
@@ -15,6 +17,8 @@ type private Msg =
     | Press of string
     | Written of Form.State
     | Chosen of string
+    /// A key that reached the application.
+    | Key of string
     | Gui of UiMsg
 
 let private window = Vec2.create 400.0f 200.0f
@@ -30,14 +34,15 @@ let private driveIn (window: Vec2) (view: Ui<Msg> -> Model -> Scene) =
                 | Press name -> { m with Pressed = name :: m.Pressed }
                 | Written s -> { m with Form = s }
                 | Chosen kind -> { m with Kind = kind }
+                | Key name -> { m with Keys = m.Keys @ [ name ] }
                 | Gui _ -> m
           Lift = Gui
           Unlift = (function Gui u -> Some u | _ -> None)
           Focus = fun _ _ -> None
           Theme = fun _ _ -> Theme.dark
           Fit = fun _ _ -> None
-          View = fun ui _ m -> Ui.root ui ignore (view ui m) }
-    let host = Host<Model, Msg>(TextEngine.approximate, program, { Page = "a"; Offset = 0.0f; Pressed = []; Form = Form.start; Kind = "one" }, fun () -> 0.0)
+          View = fun ui _ m -> Ui.root ui (fun k -> ui.Send(Key k)) (view ui m) }
+    let host = Host<Model, Msg>(TextEngine.approximate, program, { Page = "a"; Offset = 0.0f; Pressed = []; Form = Form.start; Kind = "one"; Keys = [] }, fun () -> 0.0)
     let router = Hit.Dispatcher()
     let scene () = Resolve.resolve TextEngine.approximate 10000.0f (host.Build(0.0f, window))
     let press (key: string) = router.Handle(scene (), KeyDown key) |> ignore
@@ -52,7 +57,7 @@ let private drive view = driveIn window view
 let private tabTo (host: Host<Model, Msg>) (press: string -> unit) (id: string) =
     for _ in 1 .. 40 do
         if host.State.Focus <> Some id then press "Tab"
-    Expect.equal host.State.Focus (Some id) "reached by Tab"
+    Expect.equal (defaultArg host.State.Focus "nothing") id "reached by Tab"
 
 let private tabs =
     testCase "the arrows walk a strip of tabs, and the focus goes with the choice" <| fun () ->
@@ -98,6 +103,31 @@ let private form =
         let turned = [ for key in [ "Down"; "Down"; "Down"; "Up" ] -> press key; host.Model.Kind ]
         Expect.equal (String.concat " " turned) "two three three two" "held at its ends"
 
+let private written =
+    testCase "a box that is written leaves Enter and Space to the application; one that is only read is opened by them" <| fun () ->
+        let flow = TextFlow(TextEngine.approximate)
+        let line (ui: Ui<Msg>) (id: string) (active: bool) =
+            TextField.viewLine ui id id false "" "Ada" 3 active 200.0f (fun () -> ui.Send(Press id))
+        let edit: TextField.EditProps = { Value = "Ada"; Placeholder = ""; Width = 200.0f; Height = 0.0f; Caret = 3; Anchor = 3; Active = true }
+        let boxes (ui: Ui<Msg>) (_: Model) =
+            // the ground: a key before any pointer has moved goes to what is at the origin
+            Group [ rectangle { bounds 0.0f 0.0f 400.0f 200.0f; fill Color.Transparent }
+                    line ui "written" true
+                    Scene.translate 0.0f 40.0f (TextField.viewEditing ui "edited" "Edited" ignore (fun _ _ -> ()) edit)
+                    Scene.translate 0.0f 80.0f (TextField.viewNamed ui "typed" "Typed" ignore { Value = "Ada"; Placeholder = ""; Width = 200.0f })
+                    Scene.translate 0.0f 120.0f (CodeEditor.view ui "code" "Code" { CodeEditor.make flow (Buffer.create [| "Ada" |]) with Height = 40.0f })
+                    Scene.translate 0.0f 160.0f (line ui "read" false) ]
+        let host, press, _ = drive boxes
+        for id in [ "written"; "edited"; "typed"; "code" ] do
+            tabTo host press id
+            press "Enter"
+            press "Space"
+        Expect.equal (String.concat " " host.Model.Keys) (String.replicate 4 "Enter Space " |> fun s -> s.TrimEnd()) "every one reaches the application"
+        tabTo host press "read"
+        press "Enter"
+        press "Space"
+        Expect.equal (host.Model.Pressed, host.Model.Keys.Length) ([ "read"; "read" ], 8) "opened, and the keys are the box's"
+
 let private navigation =
     testCase "the navigation scrolls to the page the keyboard is on, and the arrows walk the columns of a board" <| fun () ->
         let items = [ for i in 1 .. 20 -> ({ Id = "p" + string i; Title = "Page " + string i; Icon = Empty; Hint = ""; Badge = None } : Shell.NavItem) ]
@@ -122,4 +152,4 @@ let private navigation =
         press "Enter"
         Expect.equal (host.Model.Pressed, focused () |> Option.map (fun n -> n.Visible)) ([ "three" ], Some true) "added to the third column, which is in sight"
 
-let suites : Test list = [ testList "Keyboard only" [ tabs; reveal; form; navigation ] ]
+let suites : Test list = [ testList "Keyboard only" [ tabs; reveal; form; written; navigation ] ]
