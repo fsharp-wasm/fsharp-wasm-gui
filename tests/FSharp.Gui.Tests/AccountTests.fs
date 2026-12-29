@@ -52,4 +52,21 @@ let suites : Test list =
             Expect.equal ((button ()).Name, state.Value.Revealed, state.Value.Focus) ("Hide", true, 2) "shown, with the caret in that field"
             (button ()).Act SemanticAction.Activate
             Expect.isFalse state.Value.Revealed "hidden again"
+    
+        testCase "on a phone the buttons of a person stand below the name, and the heights say so" <| fun () ->
+            let ui = { Theme = Theme.touch Theme.dark; Text = TextEngine.approximate; State = UiState.empty; Time = 0.0f; Lift = id; Send = ignore<UiMsg> }
+            let account login : Account<string> = { Login = login; Name = "Chileshe " + login; Role = "Teacher"; Link = ""; Disabled = false; Temporary = false; Version = 0; Verifier = ""; Keyring = "" }
+            let list : AccountPeople<string> =
+                { Accounts = [ account "ada"; account "ben" ]; Me = "ada"; RoleTitle = id; Pending = []; ChangeOwn = ignore; Reset = ignore; SetDisabled = fun _ _ -> () }
+            let buttonsAt (width: float32) =
+                Resolve.resolve TextEngine.approximate 10000.0f (AccountViews.people ui Panel.card width list)
+                |> SemanticTree.collect
+                |> Array.filter (fun n -> n.Info.Role = Role.Button)
+                |> Array.map (fun n -> n.Bounds)
+            let wide, phone = buttonsAt 900.0f, buttonsAt 350.0f
+            Expect.equal (wide.[0].Y < 56.0f, phone.[0].Y >= 50.0f) (true, true) "beside, then below"
+            Expect.equal (phone |> Array.forall (fun r -> r.X >= 0.0f && r.X + r.W <= 350.0f)) true "inside the card"
+            let last = phone.[phone.Length - 1]
+            let height = AccountViews.peopleHeightAt ui 350.0f list
+            Expect.equal (last.Y + last.H <= height, AccountViews.peopleHeightAt ui 900.0f list = AccountViews.peopleHeight 2) (true, true) "as high as said"
     ] ]

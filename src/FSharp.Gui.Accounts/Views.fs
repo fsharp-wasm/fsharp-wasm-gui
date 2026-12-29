@@ -76,51 +76,81 @@ module AccountViews =
                                       Scene.translate 20.0f (h - 76.0f) (line ui (th.FontSize - 1.0f) (Shell.toneAccent th Shell.Warn) inner state.Error)
                                       Scene.translate (w - 20.0f - rowWidth) (h - 50.0f) row ])) ]
 
-    /// The height of the card of a space.
+    /// Text and buttons stand side by side while this much is left for the text; else the buttons go below it (a phone).
+    let private stacked (width: float32) (buttonsWidth: float32) : bool = width - buttonsWidth - 48.0f < 240.0f
+
+    let private buttonsWidth (ui: Ui<'m>) (actions: (string * string * Button.Variant * (unit -> unit)) list) : float32 = snd (buttons ui actions)
+
+    /// The height of the card of a space where the buttons stand beside the code.
     let spaceHeight : float32 = 96.0f
+
+    /// The height of the card of a space at this width.
+    let spaceHeightAt (ui: Ui<'m>) (width: float32) (about: string) (actions: (string * string * Button.Variant * (unit -> unit)) list) : float32 =
+        if not (stacked width (buttonsWidth ui actions)) then spaceHeight
+        else
+            let size = ui.Theme.FontSize - 2.0f
+            72.0f + ui.Theme.ControlHeight + float32 (Fit.lines ui size (width - 36.0f) about).Length * size * 1.4f + 12.0f
 
     /// The space and the code other devices join it with.
     let space (ui: Ui<'m>) (panel: Panel.Props) (width: float32) (caption: string) (code: string) (about: string)
               (actions: (string * string * Button.Variant * (unit -> unit)) list) : Scene =
         let th = ui.Theme
         let row, rowWidth = buttons ui actions
-        let beside = width - rowWidth - 48.0f
-        Group [ Panel.ground ui panel width spaceHeight
+        let below = stacked width rowWidth
+        let beside = if below then width - 36.0f else width - rowWidth - 48.0f
+        Group [ Panel.ground ui panel width (spaceHeightAt ui width about actions)
                 Scene.translate 18.0f 14.0f (line ui (th.FontSize - 2.0f) th.TextMuted beside caption)
                 Scene.translate 18.0f 34.0f (line ui (th.FontSize + 1.0f) th.Text beside code)
-                Scene.translate 18.0f 66.0f (line ui (th.FontSize - 2.0f) th.TextMuted (width - 36.0f) about)
-                Scene.translate (width - rowWidth - 18.0f) 20.0f row ]
+                (if below then Scene.translate 18.0f (72.0f + th.ControlHeight) (Paragraph.view ui (th.FontSize - 2.0f) th.TextMuted (width - 36.0f) about)
+                 else Scene.translate 18.0f 66.0f (line ui (th.FontSize - 2.0f) th.TextMuted (width - 36.0f) about))
+                (if below then Scene.translate 18.0f 62.0f row else Scene.translate (width - rowWidth - 18.0f) 20.0f row) ]
 
     let private rowHeight = 56.0f
+    let private rowGap = 8.0f
 
-    /// The height of the list of `count` people.
-    let peopleHeight (count: int) : float32 = float32 count * (rowHeight + 8.0f)
+    /// The height of the list of `count` people, their buttons beside them.
+    let peopleHeight (count: int) : float32 = float32 count * (rowHeight + rowGap)
+
+    let private actionsOf (list: AccountPeople<'r>) (a: Account<'r>) =
+        if a.Login = list.Me then [ "account/own", "Change password", Button.Secondary, list.ChangeOwn ]
+        else
+            [ "account/reset/" + a.Login, "Role & password", Button.Secondary, (fun () -> list.Reset a.Login)
+              "account/disable/" + a.Login, (if a.Disabled then "Enable" else "Disable"), Button.Secondary, (fun () -> list.SetDisabled a.Login (not a.Disabled)) ]
+
+    /// Where each person's row starts and how high it is, in the order shown.
+    let private placed (ui: Ui<'m>) (width: float32) (list: AccountPeople<'r>) =
+        list.Accounts
+        |> List.sortBy (fun a -> a.Name)
+        |> List.mapFold (fun (top: float32) a ->
+            let actions = actionsOf list a
+            let below = stacked width (buttonsWidth ui actions)
+            let height = if below then rowHeight + ui.Theme.ControlHeight + 12.0f else rowHeight
+            (a, actions, below, top, height), top + height + rowGap) 0.0f
+
+    /// The height of the list of people at this width.
+    let peopleHeightAt (ui: Ui<'m>) (width: float32) (list: AccountPeople<'r>) : float32 = snd (placed ui width list)
 
     /// The people of the space, by name: who they are, their role and state, and what may be done.
     let people (ui: Ui<'m>) (panel: Panel.Props) (width: float32) (list: AccountPeople<'r>) : Scene =
         let th = ui.Theme
-        let row (i: int) (a: Account<'r>) =
-            let actions =
-                if a.Login = list.Me then [ "account/own", "Change password", Button.Secondary, list.ChangeOwn ]
-                else
-                    [ "account/reset/" + a.Login, "Role & password", Button.Secondary, (fun () -> list.Reset a.Login)
-                      "account/disable/" + a.Login, (if a.Disabled then "Enable" else "Disable"), Button.Secondary, (fun () -> list.SetDisabled a.Login (not a.Disabled)) ]
-            let buttonsRow, buttonsWidth = buttons ui actions
+        let row (a: Account<'r>, actions, below: bool, top: float32, height: float32) =
+            let buttonsRow, rowWidth = buttons ui actions
             let state =
                 if a.Disabled then "disabled"
                 elif a.Temporary then "password not changed yet"
                 elif List.contains a.Login list.Pending then "not sent yet"
                 else ""
-            let room = max 0.0f (width - buttonsWidth - 48.0f)
+            let room = max 0.0f (if below then width - 36.0f else width - rowWidth - 48.0f)
             let name = a.Name + "  ·  " + a.Login
             let caption = list.RoleTitle a.Role + (if a.Link = "" then "" else "  ·  " + a.Link) + (if state = "" then "" else "  ·  " + state)
-            Scene.translate 0.0f (float32 i * (rowHeight + 8.0f))
+            Scene.translate 0.0f top
                 (Semantic(Semantics.create ("account/" + a.Login) Role.Region (name + ", " + caption),
-                          Group [ Panel.ground ui panel width rowHeight
+                          Group [ Panel.ground ui panel width height
                                   Scene.translate 18.0f 10.0f (line ui th.FontSize (if a.Disabled then th.TextMuted else th.Text) room name)
                                   Scene.translate 18.0f 32.0f (line ui (th.FontSize - 2.0f) th.TextMuted room caption)
-                                  Scene.translate (width - buttonsWidth - 14.0f) ((rowHeight - th.ControlHeight) * 0.5f) buttonsRow ]))
-        Group(list.Accounts |> List.sortBy (fun a -> a.Name) |> List.mapi row)
+                                  (if below then Scene.translate 18.0f rowHeight buttonsRow
+                                   else Scene.translate (width - rowWidth - 14.0f) ((rowHeight - th.ControlHeight) * 0.5f) buttonsRow) ]))
+        Group(fst (placed ui width list) |> List.map row)
 
     /// Day and time (UTC) of milliseconds since 1970.
     let private moment (at: int64) : string =
