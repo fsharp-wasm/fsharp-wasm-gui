@@ -309,7 +309,7 @@ module TextField =
                                       (if active then rectangle { bounds (caretAt - offset) 8.0f 1.5f (h - 16.0f); fill th.Text } else Empty) ])) ]
         let act (a: SemanticAction) = match a with SemanticAction.Activate -> onPress () | _ -> ()
         Cursor(CursorKind.Text,
-               Ui.semantic ui id Role.TextBox name (fun s -> { s with Value = (if secret then "" else value) }) act (Ui.interactive ui id onPress face))
+               Ui.semantic ui id Role.TextBox name (fun s -> let s = { s with Value = (if secret then "" else value) } in if active then s else Ui.closed s) act (Ui.interactive ui id onPress face))
 
     /// A line that the application writes by keys alone, as a form of accounts does: the box, the text or one bullet for each of its characters, and the caret.  `name` is said to a
     /// screen reader; the value of a secret is not.  Where text is selected or the platform's own input element edits it, `viewEditing` is the field.
