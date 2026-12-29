@@ -47,24 +47,12 @@ type Decoration =
     /// A picture that is there, and where its description begins in the source.
     | Picture of Rect * source: string * line: int * col: int
 
-/// Text of one look as the page breaks it into rows; `Line` -1: it has no place in a source.
-type private Piece =
-    { Text: string
-      Bold: bool
-      Italic: bool
-      Code: bool
-      Strike: bool
-      Link: string
-      /// The address of a picture, "" for text; `Text` is then its description.
-      Picture: string
-      Line: int
-      Col: int }
-
 /// A top-level block as it was set, from its own top and its first source line.
 type private Laid = { Fragments: Fragment[]; Decorations: Decoration[]; Height: float32 }
 
-/// A document of the information graph (`Element`: Markdown, or whatever else is read into elements) set at a width: fragments of text that know their place in the source, and decorations.  Set
-/// once and drawn by the rows that are seen; a press on the page is a place in the source, and a passage of the source is rectangles on the page.
+/// A document of the information graph (`Element`: Markdown, or whatever else is read into elements) set at a width: fragments of text that know their place in the source, and decorations.  The
+/// layout is `Flow` of the information graph, the one that paper is set by too; this keeps it for the screen: set once and drawn by the rows that are seen, a press on the page is a place in the
+/// source, and a passage of the source is rectangles on the page.
 ///
 /// Setting is kept block by block: after a change, only the blocks whose source reads differently are set again, and the others are moved to where they now stand.  A document without a source
 /// (made in code, or read from a file that has no lines) is set whole.
@@ -87,202 +75,28 @@ type DocumentPage(text: ITextEngine, ?pictures: IPictures) =
 
     let offsets (f: Fragment) : float32[] = metrics.Offsets(f.Text, f.Font, f.Size)
 
-    let rowHeight (px: float32) : float32 = Scalar.floor (px * 1.6f)
+    let font (face: Flow.Face) = Face.make face.Bold face.Italic face.Mono
 
-    /// The line and column an element was read at; line -1 when it was read nowhere.
-    let placeOf (e: Element) : int * int =
-        match e.Origin with
-        | ValueSome o -> o.Line, o.Col
-        | ValueNone -> -1, 0
+    /// What the layout cannot know itself: the widths of this screen's fonts, and the sizes of the pictures that are there.
+    let host : Flow.Host =
+        { // a chart is drawn live by the view, not as boxes of the page
+          Draw = fun _ _ _ -> ValueNone
+          Advances = fun face px s -> metrics.Offsets(s, font face, float32 px) |> Array.map float
+          Size =
+            fun e ->
+                match pictures.Size(Element.str "src" e) with
+                | ValueSome(struct (w, h)) -> ValueSome(struct (float w, float h))
+                | ValueNone -> ValueNone }
 
-    /// What stands in a paragraph, a heading or a cell, as pieces to set; a soft line end is a space, a hard one "\n".
-    let pieces (kids: Element list) : Piece list =
-        kids
-        |> List.map (fun e ->
-            let line, col = placeOf e
-            let picture = if e.Kind = Kind.Image then Element.str "src" e else ""
-            let words =
-                if e.Kind = Kind.Break then (if Element.flag "hard" e then "\n" else " ")
-                elif picture <> "" then Element.plainText e
-                else Element.str "text" e
-            { Text = words; Picture = picture; Bold = Element.flag "bold" e; Italic = Element.flag "italic" e; Code = Element.flag "code" e; Strike = Element.flag "strike" e
-              Link = Element.str "link" e; Line = line; Col = col })
+    let inkOf (ink: Flow.Ink) =
+        match ink with
+        | Flow.Ink.Muted -> Ink.Muted
+        | Flow.Ink.Strong -> Ink.Strong
+        | Flow.Ink.Link -> Ink.Link
+        | Flow.Ink.Code -> Ink.Code
+        | _ -> Ink.Body
 
-    /// How large a picture is set in a row of `w`; none while it is not there.
-    let sizeOf (source: string) (w: float32) : struct (float32 * float32) voption =
-        match pictures.Size source with
-        | ValueSome(struct (nw, nh)) when nw > 0.0f && nh > 0.0f ->
-            let pw = min nw w
-            ValueSome(struct (pw, nh * pw / nw))
-        | _ -> ValueNone
-
-    /// Words and spaces of the pieces from `(x0, y0)` within `w`; returns the y under the last row.
-    let flow (runs: Piece list) (x0: float32) (y0: float32) (w: float32) (px: float32) (bold: bool) (mono: bool) (ink: Ink) : float32 =
-        let lh = rowHeight px
-        let mutable x = x0
-        let mutable y = y0
-        // a picture makes its row as high as it is
-        let mutable rowH = lh
-        let newline () =
-            x <- x0
-            y <- y + rowH
-            rowH <- lh
-        let words (run: Piece) =
-                let font = Face.make (bold || run.Bold) run.Italic (mono || run.Code)
-                let ink = if run.Link <> "" then Ink.Link elif run.Picture <> "" then Ink.Muted elif run.Code then Ink.Code elif run.Bold then Ink.Strong else ink
-                let s = run.Text
-                let emit (from: int) (upTo: int) =
-                    let piece = s.Substring(from, upTo - from)
-                    let pw = (metrics.Offsets(piece, font, px)).[piece.Length]
-                    let col = run.Col + from
-                    let last = fragments.Count - 1
-                    // the words of one run on one row are one piece of text
-                    if last >= 0
-                       && fragments.[last].Y = y && fragments.[last].Line = run.Line && fragments.[last].Font = font && fragments.[last].Size = px && fragments.[last].Ink = ink
-                       && fragments.[last].Col + fragments.[last].Text.Length = col && fragments.[last].Strike = run.Strike && fragments.[last].Link = run.Link then
-                        fragments.[last] <- { fragments.[last] with Text = fragments.[last].Text + piece }
-                    else
-                        fragments.Add
-                            { X = x; Y = y; H = lh; Text = piece; Font = font; Size = px; Ink = ink; Strike = run.Strike; Underline = run.Link <> ""; Link = run.Link; Line = run.Line; Col = col }
-                    x <- x + pw
-                let mutable i = 0
-                while i < s.Length do
-                    let space = s.[i] = ' '
-                    let mutable j = i + 1
-                    while j < s.Length && (s.[j] = ' ') = space do j <- j + 1
-                    let xs = metrics.Offsets(s.Substring(i, j - i), font, px)
-                    let tokenW = xs.[j - i]
-                    if space then
-                        // the spaces that a wrap would put at the start of a row are dropped
-                        if x > x0 || y = y0 then emit i j
-                    else
-                        if x > x0 && x + tokenW > x0 + w then newline ()
-                        // a word that is wider than the row is cut, never inside a surrogate pair
-                        let mutable a = i
-                        while a < j do
-                            let mutable b = a + 1
-                            while b < j && (x + xs.[b + 1 - i] - xs.[a - i] <= x0 + w || Char.IsLowSurrogate s.[b]) do b <- b + 1
-                            emit a b
-                            a <- b
-                            if a < j then newline ()
-                    i <- j
-        for run in runs do
-            if run.Text = "\n" && run.Picture = "" then newline ()
-            elif run.Picture = "" then words run
-            else
-                match sizeOf run.Picture w with
-                | ValueSome(struct (pw, ph)) ->
-                    if x > x0 && x + pw > x0 + w then newline ()
-                    decorations.Add(Picture(Rect.create x y pw ph, run.Picture, run.Line, run.Col))
-                    // an empty piece of text holds the place in the source, so that a press on the picture is a press on its description
-                    fragments.Add
-                        { X = x; Y = y; H = ph; Text = ""; Font = FontId 0UL; Size = px; Ink = Ink.Muted; Strike = false; Underline = false; Link = run.Link; Line = run.Line; Col = run.Col }
-                    x <- x + pw
-                    rowH <- max rowH ph
-                | ValueNone -> words (if run.Text = "" then { run with Text = "image"; Line = -1 } else run)
-        y + rowH
-
-    let plain (line: int) (col: int) (s: string) : Piece = { Text = s; Bold = false; Italic = false; Code = false; Strike = false; Link = ""; Picture = ""; Line = line; Col = col }
-
-    /// Lines as they are, in the monospace face on a panel.
-    let pre (leaves: Element list) (x: float32) (y: float32) (w: float32) (px: float32) (ink: Ink) : float32 =
-        let lines, firstLine =
-            match leaves with
-            | [] -> [||], 0
-            | leaf :: _ -> (Element.str "text" leaf).Split('\n'), fst (placeOf leaf)
-        let top = y
-        let mutable at = y + 8.0f
-        let mutable line = firstLine
-        for s in lines do
-            let col = if line >= 0 && line < source.Length then max 0 (source.[line].Length - s.Length) else 0
-            at <- flow [ plain line col s ] (x + 10.0f) at (w - 20.0f) (px - 1.0f) false true ink
-            if line >= 0 then line <- line + 1
-        decorations.Add(Panel(Rect.create x top w (at + 8.0f - top)))
-        at + 8.0f
-
-    let naturalWidth (runs: Piece list) (px: float32) (bold: bool) : float32 =
-        runs |> List.sumBy (fun r ->
-            // in a table a picture asks for no more than a column of a reasonable width
-            match (if r.Picture = "" then ValueNone else sizeOf r.Picture 240.0f) with
-            | ValueSome(struct (pw, _)) -> pw
-            | ValueNone ->
-                let font = Face.make (bold || r.Bold) r.Italic r.Code
-                (metrics.Offsets(r.Text, font, px)).[r.Text.Length])
-
-    /// The first row is the header.
-    let table (all: Element list) (x: float32) (y: float32) (w: float32) (px: float32) (ink: Ink) : float32 =
-        match all |> List.map (fun r -> r.Kids |> List.map (fun cell -> pieces cell.Kids)) with
-        | [] -> y
-        | [] :: _ -> y
-        | header :: rows ->
-            let columns = header.Length
-            let natural : float32[] = Array.create columns 24.0f
-            let measure (bold: bool) (row: Piece list list) =
-                row |> List.iteri (fun i cell -> if i < columns then natural.[i] <- max natural.[i] (naturalWidth cell px bold + 16.0f))
-            measure true header
-            rows |> List.iter (measure false)
-            let total = Array.sum natural
-            let widths = if total <= w then natural else natural |> Array.map (fun n -> max 40.0f (n * w / total))
-            let tableW = Array.sum widths
-            let row (bold: bool) (cells: Piece list list) (top: float32) : float32 =
-                let mutable left = x
-                let mutable bottom = top + rowHeight px + 8.0f
-                cells |> List.iteri (fun i cell ->
-                    if i < columns then
-                        bottom <- max bottom (flow cell (left + 8.0f) (top + 4.0f) (widths.[i] - 16.0f) px bold false ink + 4.0f)
-                        left <- left + widths.[i])
-                decorations.Add(Stroke(Rect.create x bottom tableW 1.0f))
-                bottom
-            rows |> List.fold (fun top cells -> row false cells top) (row true header y)
-
-    let rec blocks (list: Element list) (x: float32) (y: float32) (w: float32) (ink: Ink) : float32 =
-        let mutable at = y
-        let mutable first = true
-        for node in list do
-            if not first then at <- at + size * 0.7f
-            at <- block node x at w ink first
-            first <- false
-        at
-
-    and block (node: Element) (x: float32) (y: float32) (w: float32) (ink: Ink) (first: bool) : float32 =
-        match node.Kind with
-        | Kind.Heading ->
-            let level = Element.int "level" 1 node
-            let px = Scalar.floor (size * [| 1.9f; 1.55f; 1.3f; 1.15f; 1.0f; 0.95f |].[max 0 (min 5 (level - 1))])
-            let top = if first then y else y + size * 0.6f
-            let bottom = flow (pieces node.Kids) x top w px true false Ink.Strong
-            if level <= 2 then
-                decorations.Add(Stroke(Rect.create x (bottom + 2.0f) w 1.0f))
-                bottom + 3.0f
-            else bottom
-        | Kind.Paragraph -> flow (pieces node.Kids) x y w size false false ink
-        | Kind.Code -> pre node.Kids x y w size Ink.Code
-        | Kind.FrontMatter -> pre node.Kids x y w size Ink.Muted
-        | Kind.Quote ->
-            let bottom = blocks node.Kids (x + 16.0f) y (w - 16.0f) Ink.Muted
-            decorations.Add(Bar(Rect.create (x + 2.0f) y 4.0f (bottom - y)))
-            bottom
-        | Kind.List ->
-            let start = Element.prop "start" node
-            let mutable at = y
-            node.Kids |> List.iteri (fun i item ->
-                if i > 0 then at <- at + size * 0.2f
-                let lh = rowHeight size
-                match Element.prop "task" item with
-                | Bool done' -> decorations.Add(CheckMark(Rect.create (x + 4.0f) (at + (lh - 14.0f) * 0.5f) 14.0f 14.0f, done', fst (placeOf item)))
-                | _ ->
-                    let marker = match start with Num n -> string (int n + i) + "." | _ -> "•"
-                    fragments.Add
-                        { X = x + 4.0f; Y = at; H = lh; Text = marker; Font = FontId 0UL; Size = size; Ink = Ink.Muted; Strike = false; Underline = false; Link = ""; Line = -1; Col = 0 }
-                at <- if item.Kids.IsEmpty then at + lh else blocks item.Kids (x + 28.0f) at (w - 28.0f) ink)
-            at
-        | Kind.Table -> table node.Kids x y w size ink
-        | Kind.Rule ->
-            decorations.Add(Stroke(Rect.create x (y + 6.0f) w 2.0f))
-            y + 14.0f
-        | Kind.Text | Kind.Break | Kind.Image -> flow (pieces [ node ]) x y w size false false ink
-        // a kind of an application's own: what it holds
-        | _ -> blocks node.Kids x y w ink
+    let rectOf (r: Flow.Rect) = Rect.create (float32 r.X) (float32 r.Y) (float32 r.W) (float32 r.H)
 
     let moveRect (dy: float32) (r: Rect) = Rect.create r.X (r.Y + dy) r.W r.H
     let move (dy: float32) (lines: int) (f: Fragment) = { f with Y = f.Y + dy; Line = (if f.Line < 0 then f.Line else f.Line + lines) }
@@ -294,17 +108,38 @@ type DocumentPage(text: ITextEngine, ?pictures: IPictures) =
         | CheckMark(r, on, line) -> CheckMark(moveRect dy r, on, (if line < 0 then line else line + lines))
         | Picture(r, source, line, col) -> Picture(moveRect dy r, source, (if line < 0 then line else line + lines), col)
 
-    /// Set one block at the top of the page; its pieces are taken off again and kept relative to its first source line `from`.
+    /// Set one block at the top of the page, its lines relative to its first source line `from`.
     let lay (node: Element) (from: int) (first: bool) : Laid =
-        let f0 = fragments.Count
-        let d0 = decorations.Count
-        let bottom = block node 0.0f 0.0f width Ink.Body first
-        let own = Array.init (fragments.Count - f0) (fun i -> move 0.0f -from fragments.[f0 + i])
-        let drawn = Array.init (decorations.Count - d0) (fun i -> moveDecoration 0.0f -from decorations.[d0 + i])
-        fragments.RemoveRange(f0, fragments.Count - f0)
-        decorations.RemoveRange(d0, decorations.Count - d0)
+        let lineLength (line: int) = if line < source.Length then ValueSome source.[line].Length else ValueNone
+        let block = Flow.block host (float size) lineLength (float width) first node
+        let own = ResizeArray<Fragment>()
+        let drawn = ResizeArray<Decoration>()
+        for box in block.Boxes do
+            match box with
+            | Flow.Box.Run r ->
+                own.Add
+                    { X = float32 r.X; Y = float32 r.Y; H = float32 r.H; Text = r.Text; Font = font r.Face; Size = float32 r.Size; Ink = inkOf r.Ink; Strike = r.Strike
+                      Underline = r.Link <> ""; Link = r.Link; Line = r.From.Line; Col = r.From.Col }
+            | Flow.Fill(r, ink) ->
+                drawn.Add(match ink with Flow.Ink.Panel -> Panel(rectOf r) | Flow.Ink.Bar -> Bar(rectOf r) | _ -> Stroke(rectOf r))
+            | Flow.Object(r, e, at) when e.Kind = Kind.Image ->
+                let r = rectOf r
+                drawn.Add(Picture(r, Element.str "src" e, at.Line, at.Col))
+                // an empty piece of text holds the place in the source, so that a press on the picture is a press on its description
+                own.Add
+                    { X = r.X; Y = r.Y; H = r.H; Text = ""; Font = FontId 0UL; Size = size; Ink = Ink.Muted; Strike = false; Underline = false; Link = Element.str "link" e; Line = at.Line; Col = at.Col }
+            | Flow.Object(r, e, at) when e.Kind = Kind.Item -> drawn.Add(CheckMark(rectOf r, Element.flag "task" e, at.Line))
+            // what has no drawing yet says what it is
+            | Flow.Object(r, e, at) ->
+                own.Add
+                    { X = float32 r.X; Y = float32 r.Y; H = float32 r.H; Text = Element.str "alt" e; Font = font { Bold = false; Italic = true; Mono = false }; Size = size; Ink = Ink.Muted
+                      Strike = false; Underline = false; Link = ""; Line = at.Line; Col = at.Col }
+            // a shape is of a drawing, which this host does not make
+            | Flow.Shape _ -> ()
         // in reading order: blocks do not overlap, so the page is in order when each of them is
-        { Fragments = own |> Array.sortBy (fun f -> struct (f.Y, f.X)); Decorations = drawn; Height = bottom }
+        { Fragments = own |> Seq.map (move 0.0f -from) |> Array.ofSeq |> Array.sortBy (fun f -> struct (f.Y, f.X))
+          Decorations = drawn |> Seq.map (moveDecoration 0.0f -from) |> Array.ofSeq
+          Height = float32 block.Height }
 
     /// Set the blocks one under the other, each from what was kept when its source reads the same.
     let assemble (document: Element list) =
@@ -312,7 +147,7 @@ type DocumentPage(text: ITextEngine, ?pictures: IPictures) =
         let mutable at = 0.0f
         let mutable first = true
         for node in document do
-            if not first then at <- at + size * 0.7f
+            if not first then at <- at + float32 (Flow.gap (float size))
             let from, laid =
                 match node.Origin with
                 | ValueSome o when o.Last < source.Length ->
@@ -339,7 +174,7 @@ type DocumentPage(text: ITextEngine, ?pictures: IPictures) =
     member _.Height = height
     member _.Fragments = sorted
     member _.Decorations = decorations
-    member _.RowHeight : float32 = rowHeight size
+    member _.RowHeight : float32 = float32 (Flow.rowHeight (float size))
 
     /// Set the document at a width; the same document, width and size cost nothing.  `lines` is the source the elements were read from, empty when there is none.
     member _.Arrange(document: Element, lines: string[], w: float32, px: float32) =
