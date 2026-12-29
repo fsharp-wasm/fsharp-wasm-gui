@@ -1481,6 +1481,31 @@ let markdownResetTests () =
         check ("set again, " + name) (set kept lines 160.0f = set (DocumentPage(TextEngine.approximate)) lines 160.0f)
     check "set again at another width" (set kept doc 90.0f = set (DocumentPage(TextEngine.approximate)) doc 90.0f)
 
+/// A picture stands at its size once it is there, its description stands in for it until then; a press on a link to a part says so.
+let pictureTests () =
+    let source = [| "See ![the plan](plan.png) and [the end](#end)."; ""; "![](gone.png)"; ""; "## End" |]
+    let mutable arrived = 0
+    let pictures =
+        { new IPictures with
+            member _.Size(src) = if arrived > 0 && src = "plan.png" then ValueSome(struct (400.0f, 100.0f)) else ValueNone
+            member _.Arrived = arrived }
+    let page = DocumentPage(TextEngine.approximate, pictures)
+    let document = elements (Parser.parseLines source)
+    page.Arrange(document, source, 200.0f, 10.0f)
+    let shows (text: string) = page.Fragments |> Array.exists (fun f -> f.Text.Contains text)
+    let drawn () = [ for d in page.Decorations do match d with Picture(r, src, line, col) -> yield r, src, line, col | _ -> () ]
+    check "without the picture its description is read" (shows "the plan" && shows "image" && (drawn ()).IsEmpty)
+    let before = page.Height
+    arrived <- 1
+    page.Arrange(document, source, 200.0f, 10.0f)
+    match drawn () with
+    | [ r, "plan.png", 0, 6 ] ->
+        check "no wider than the row, in proportion" (r.W = 200.0f && r.H = 50.0f && page.Height > before && not (shows "the plan"))
+        check "a press on it is a press on its description" (page.PosAt(r.X + 100.0f, r.Y + 25.0f) = Some(at 0 6))
+        let link = page.Fragments |> Array.find (fun f -> f.Link = "#end" && f.Text <> "")
+        check "a link says where it leads" (page.LinkAt(link.X + 1.0f, link.Y + 2.0f) = "#end" && page.LinkAt(r.X + 1.0f, r.Y + 1.0f) = "")
+    | other -> check (sprintf "one picture, got %d" other.Length) false
+
 // ── a QR code ──
 let qrTests () =
     match FSharp.Wasm.Qr.Qr.encode FSharp.Wasm.Qr.Level.Medium "https://example.org/#key=abc" with
@@ -1524,4 +1549,5 @@ let suites : Test list =
           section "The split pane" splitTests
           section "Markdown" markdownTests
           section "Markdown set again" markdownResetTests
+          section "Markdown pictures and links" pictureTests
           section "A QR code" qrTests ] ]

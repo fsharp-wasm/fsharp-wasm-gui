@@ -26,11 +26,13 @@ module DocumentView =
           OnPlace: Pos -> bool -> unit
           OnMark: string -> unit
           /// A press on the box of a task of that source line.
-          OnTask: int -> unit }
+          OnTask: int -> unit
+          /// A press on a link to a part of this document (`#name`, see `Names`).
+          OnLink: string -> unit }
 
     let make (page: DocumentPage) (document: Element) (source: string[]) : Props =
         { Page = page; Document = document; Source = source; Width = 400.0f; Height = 300.0f; Scroll = 0.0f; Size = 14.0f; Marks = []; Selection = (Pos.zero, Pos.zero)
-          OnScroll = ignore; OnPlace = (fun _ _ -> ()); OnMark = ignore; OnTask = ignore }
+          OnScroll = ignore; OnPlace = (fun _ _ -> ()); OnMark = ignore; OnTask = ignore; OnLink = ignore }
 
     [<Literal>]
     let private Pad = 14.0f
@@ -68,6 +70,17 @@ module DocumentView =
                 | Bar r when seen r -> under.Add(box r th.Control)
                 | Stroke r when seen r -> under.Add(box r th.Border)
                 | CheckMark(r, on, _) when seen r -> over.Add(checkBox th r on)
+                | Picture(r, source, line, col) when seen r ->
+                    over.Add(Scene.Image(Pictures.id source, r, 1.0f))
+                    // a mark or the selection that holds the picture frames it
+                    let at = { Line = line; Col = col }
+                    let holds (a: Pos) (z: Pos) = not (Pos.before at a) && Pos.before at z
+                    let frame =
+                        p.Marks |> List.tryPick (fun m -> if holds m.From m.To then Some m.Color else None)
+                        |> Option.orElse (if holds selFrom selTo then Some th.Focus else None)
+                    match frame with
+                    | Some c when line >= 0 -> over.Add(rectangle { bounds (r.X - 2.0f) (r.Y - 2.0f) (r.W + 4.0f) (r.H + 4.0f); radius 4.0f; fill Color.Transparent; stroke c 2.0f })
+                    | _ -> ()
                 | _ -> ()
             let all = page.Fragments
             let mutable i = page.From top
@@ -102,6 +115,11 @@ module DocumentView =
             match task with
             | Some line -> p.OnTask line; false
             | None ->
+                let link = if ui.State.Shift then "" else page.LinkAt(at.X, at.Y)
+                if link.StartsWith "#" then
+                    p.OnLink link
+                    false
+                else
                 match placeAt pt scroll with
                 | Some pos ->
                     p.OnPlace pos ui.State.Shift
