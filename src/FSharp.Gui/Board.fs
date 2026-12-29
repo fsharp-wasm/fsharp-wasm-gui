@@ -195,6 +195,22 @@ module Board =
         let s = clamp win p.Columns p.State
         let w = columnWidth win p.Columns
         let dragged = Drag.payload s.Drag
+        // the "+" of the columns are one stop of Tab, as the tools of a toolbar are: the one the keyboard is on, else the column of the selected card, else the first in view
+        let ids = p.Columns |> List.map (fun c -> c.Id)
+        let addId (column: string) = id + "/add/" + column
+        let inView (c: int) = columnX win p.Columns s c >= 0.0f && columnX win p.Columns s c + w <= win.X + 1.0f
+        let tabbable =
+            ids |> List.tryFindIndex (fun c -> Ui.isFocused ui (addId c))
+            |> Option.orElseWith (fun () -> s.Selected |> Option.bind (find p.Columns) |> Option.map fst |> Option.filter inView)
+            |> Option.defaultWith (fun () -> ids |> List.indexed |> List.tryFind (fun (c, _) -> inView c) |> Option.map fst |> Option.defaultValue 0)
+        let goAdd (c: int) =
+            match List.tryItem c ids with
+            | Some column ->
+                let left = float32 c * (w + gap)
+                let offset = if left < s.Offset.X then left elif left + w > s.Offset.X + win.X then left + w - win.X else s.Offset.X
+                Ui.focusOn ui (addId column)
+                p.OnState(clamp win p.Columns { s with Offset = Vec2.create offset s.Offset.Y })
+            | None -> ()
         let columns =
             p.Columns |> List.mapi (fun c col ->
                 let x = columnX win p.Columns s c
@@ -208,14 +224,22 @@ module Board =
                         match p.OnAdd with
                         | None -> Empty
                         | Some add ->
-                            let aid = id + "/add/" + col.Id
+                            let aid = addId col.Id
+                            let act (a: SemanticAction) =
+                                match a with
+                                | SemanticAction.Activate -> add col.Id
+                                | SemanticAction.Decrement -> goAdd (c - 1)
+                                | SemanticAction.Increment -> goAdd (c + 1)
+                                | SemanticAction.First -> goAdd 0
+                                | SemanticAction.Last -> goAdd (ids.Length - 1)
+                                | _ -> ()
                             let plus =
                                 Group [ rectangle { bounds 0.0f 0.0f 28.0f 28.0f; radius 8.0f; fill (if Ui.isHover ui aid then th.SurfaceRaised else Color.Transparent) }
                                         rectangle { bounds 8.0f 13.0f 12.0f 2.0f; radius 1.0f; fill th.Text }
                                         rectangle { bounds 13.0f 8.0f 2.0f 12.0f; radius 1.0f; fill th.Text }
                                         Ui.focusRing ui aid 28.0f 28.0f 8.0f ]
                             Scene.translate (w - 36.0f) 9.0f
-                                (Ui.semantic ui aid Role.Button ("Add to " + col.Title) (fun x -> x) (fun a -> match a with SemanticAction.Activate -> add col.Id | _ -> ())
+                                (Ui.semantic ui aid Role.Button ("Add to " + col.Title) (fun x -> { x with Focusable = (c = tabbable) }) act
                                     (Ui.interactive ui aid (fun () -> add col.Id) plus))
                     let cards =
                         col.Cards |> List.mapi (fun i k ->
@@ -249,6 +273,7 @@ module Board =
             | _ -> Empty
         let drawn =
             Group [ rectangle { bounds 0.0f 0.0f win.X win.Y; fill Color.Transparent }
+                    (if p.OnAdd.IsSome then Semantic(Semantics.create (id + "/add") Role.Toolbar "Add a card", Empty) else Empty)
                     Clip(Rect.create 0.0f 0.0f win.X win.Y, Group (columns @ [ ghost ]))
                     Ui.focusRing ui id win.X win.Y 14.0f ]
 

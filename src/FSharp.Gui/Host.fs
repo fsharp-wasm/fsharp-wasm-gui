@@ -43,7 +43,8 @@ module private Reveal =
                 else
                     let node = nodes.[i]
                     let region = node.Info
-                    let delta = if region.Role = Role.Region && region.Max > region.Min then by node.Laid target else 0.0f
+                    // whatever says how far it is scrolled and holds the element: a scroll region, the navigation of the shell
+                    let delta = if region.Max > region.Min then by node.Laid target else 0.0f
                     let to' = Scalar.clamp region.Min (max region.Min region.Max) (region.Now + delta)
                     if delta = 0.0f || to' = region.Now then out target node.Parent moved
                     else

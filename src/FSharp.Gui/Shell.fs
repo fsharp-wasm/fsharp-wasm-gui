@@ -327,7 +327,12 @@ module Shell =
                 match e with
                 | Scroll d when most > 0.0f -> f.OnScroll (Scalar.clamp 0.0f most (scroll - d.Y * 36.0f)); true
                 | _ -> false), body)
-        Semantic(Semantics.create (id + "/nav") Role.TabList "Areas", wheel)
+        let act (a: SemanticAction) =
+            match a with
+            | SemanticAction.SetValue at -> f.OnScroll (Scalar.clamp 0.0f most at)
+            | _ -> ()
+        // the list says how far it is scrolled, so that the item the keyboard is on is brought into view
+        Semantic({ Semantics.create (id + "/nav") Role.TabList "Areas" with Now = scroll; Min = 0.0f; Max = most; Act = act }, wheel)
 
     let private status (ui: Ui<'m>) (id: string) (f: Frame) (width: float32) : Scene =
         let th = ui.Theme
