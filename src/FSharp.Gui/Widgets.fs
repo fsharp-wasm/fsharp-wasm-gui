@@ -288,29 +288,41 @@ module Slider =
 module TextField =
     type Props = { Value: string; Placeholder: string; Width: float32 }
 
-    /// A line that the application writes by keys alone, as a form of accounts does: the box, the text or one bullet for each of its characters, and the caret.  `name` is said to a
-    /// screen reader; the value of a secret is not.  Where text is selected or the platform's own input element edits it, `viewEditing` is the field.
-    let viewLine (ui: Ui<'m>) (id: string) (name: string) (secret: bool) (placeholder: string) (value: string) (caret: int) (active: bool) (width: float32) (onPress: unit -> unit) : Scene =
+    /// `trailing` is the room at the right end that the text leaves free.
+    let private line (ui: Ui<'m>) (id: string) (name: string) (secret: bool) (hidden: bool) (placeholder: string) (value: string) (caret: int) (active: bool) (width: float32) (trailing: float32) (onPress: unit -> unit) : Scene =
         let th = ui.Theme
         let h = th.ControlHeight
-        let shown = if secret then System.String('•', value.Length) else value
-        let inner = width - 24.0f
+        let shown = if hidden then System.String('•', value.Length) else value
+        let inner = width - 24.0f - trailing
         let caretAt = Ui.textWidth ui th.FontSize (shown.Substring(0, min caret shown.Length))
         // the text moves left so that the caret stays in the box
         let offset = max 0.0f (caretAt - inner)
-        let line (color: Color) (s: string) = Text(s, Ui.textStyle ui th.FontSize color)
+        let text (color: Color) (s: string) = Text(s, Ui.textStyle ui th.FontSize color)
         let ty = (h - th.FontSize * 1.2f) * 0.5f
         let border = if active then th.Focus elif Ui.isHover ui id then th.Text else th.Control
         let face =
             Group [ rectangle { bounds 0.0f 0.0f width h; radius th.Radius; fill th.Background; stroke border (if active then 2.0f else 1.0f) }
                     Scene.translate 12.0f 0.0f
                         (Clip(Rect.create 0.0f 0.0f (inner + 2.0f) h,
-                              Group [ (if shown = "" then Scene.translate 0.0f ty (line th.TextMuted (Ui.ellipsis ui th.FontSize inner placeholder))
-                                       else Scene.translate (-offset) ty (line th.Text shown))
+                              Group [ (if shown = "" then Scene.translate 0.0f ty (text th.TextMuted (Ui.ellipsis ui th.FontSize inner placeholder))
+                                       else Scene.translate (-offset) ty (text th.Text shown))
                                       (if active then rectangle { bounds (caretAt - offset) 8.0f 1.5f (h - 16.0f); fill th.Text } else Empty) ])) ]
         let act (a: SemanticAction) = match a with SemanticAction.Activate -> onPress () | _ -> ()
         Cursor(CursorKind.Text,
                Ui.semantic ui id Role.TextBox name (fun s -> { s with Value = (if secret then "" else value) }) act (Ui.interactive ui id onPress face))
+
+    /// A line that the application writes by keys alone, as a form of accounts does: the box, the text or one bullet for each of its characters, and the caret.  `name` is said to a
+    /// screen reader; the value of a secret is not.  Where text is selected or the platform's own input element edits it, `viewEditing` is the field.
+    let viewLine (ui: Ui<'m>) (id: string) (name: string) (secret: bool) (placeholder: string) (value: string) (caret: int) (active: bool) (width: float32) (onPress: unit -> unit) : Scene =
+        line ui id name secret secret placeholder value caret active width 0.0f onPress
+
+    /// A secret line with a button at its end that shows what is typed and hides it again.
+    let viewSecret (ui: Ui<'m>) (id: string) (name: string) (revealed: bool) (value: string) (caret: int) (active: bool) (width: float32) (onPress: unit -> unit) (onReveal: unit -> unit) : Scene =
+        let h = ui.Theme.ControlHeight
+        let toggle, taken =
+            Button.row ui [ id + "/reveal", { Button.make (if revealed then "Hide" else "Show") onReveal with Variant = Button.Ghost } ]
+        Group [ line ui id name true (not revealed) "" value caret active width taken onPress
+                Scene.translate (width - taken - 2.0f) 0.0f toggle ]
 
     /// A field whose caret and selection are the application's: `Caret` is where typing goes and `Anchor` where the selection began (equal: none), both positions between the UTF-16 units of
     /// `Value` (the model is `TextBuf` of FSharp.Wasm.Edit; the gui is told the positions and does not depend on it).
@@ -410,7 +422,7 @@ module ScrollView =
     let slop : float32 = 10.0f
 
     /// A press that a widget takes never reaches the region around it, so every handler of the content is told to give it up to the region once it has gone `slop` pixels
-    /// up or down (and more up or down than aside: a slider and a text field keep their drags).  A grid keeps every drag: it selects a range with one.
+    /// up or down (and more up or down than aside: a slider and a text field keep their drags).  A grid keeps every drag: it selects a range with one, or scrolls itself under a finger.
     let private draggable (press: Vec2 voption ref) (dragging: bool ref) (drag: float32 -> unit) : Scene -> Scene =
         let handler (h: InputEvent -> bool) (e: InputEvent) : bool =
             match e with
@@ -475,7 +487,8 @@ module ScrollView =
                 // the area the region answers for (a press on it focuses it, the wheel scrolls it) is BELOW the content: a picked shape hides what is under it, so above the
                 // content it would take every press and the widgets inside could not be reached
                 rectangle { bounds 0.0f 0.0f p.Width p.Height; fill Color.Transparent }
-                Clip(Rect.create 0.0f 0.0f p.Width p.Height, Scene.translate 0.0f (-off) content)
+                // wider than the region by the outline of a widget at its edge (half of a 2 px stroke lies outside the box it belongs to)
+                Clip(Rect.create -2.0f -2.0f (p.Width + 4.0f) (p.Height + 2.0f), Scene.translate 0.0f (-off) content)
                 bar
                 Ui.focusRing ui id p.Width p.Height 4.0f
             ]
@@ -485,6 +498,7 @@ module ScrollView =
             | SemanticAction.Decrement -> p.OnScroll (Scalar.clamp 0.0f maxOff (off - 36.0f))
             | SemanticAction.First -> p.OnScroll 0.0f
             | SemanticAction.Last -> p.OnScroll maxOff
+            | SemanticAction.SetValue at -> p.OnScroll (Scalar.clamp 0.0f maxOff at)
             | _ -> ()
         // a finger (or a mouse) that is pressed on the region and moves drags the content with it.  The press and the offset it began at are kept in the handler of the frame the press was in, which the
         // dispatcher keeps until the release; a press that a widget in the content takes (a button, a row) is that widget's and does not scroll
@@ -552,6 +566,8 @@ module Dropdown =
         let menu =
             if not p.Open then Empty
             else
+                // a row is as high as what is hit must be
+                let rowH = Scalar.max' 30.0f th.Target
                 let rows =
                     p.Options
                     |> List.mapi (fun i o ->
@@ -559,17 +575,17 @@ module Dropdown =
                         let hot = Ui.isHover ui rid
                         let row =
                             Group [
-                                rectangle { bounds 0.0f 0.0f (p.Width - 8.0f) 30.0f; radius 6.0f
+                                rectangle { bounds 0.0f 0.0f (p.Width - 8.0f) rowH; radius 6.0f
                                             fill (if hot then th.Accent elif i = p.Selected then th.SurfaceRaised else Color.Transparent) }
-                                shift 10.0f 5.0f (Text(o, Ui.textStyle ui th.FontSize (if hot then th.OnAccent else th.Text)))
+                                shift 10.0f ((rowH - 20.0f) * 0.5f) (Text(o, Ui.textStyle ui th.FontSize (if hot then th.OnAccent else th.Text)))
                             ]
                         let optionInfo =
                             { Semantics.create rid Role.Option o with
                                 Selected = (i = p.Selected)
                                 Act = (fun a -> match a with SemanticAction.Activate -> p.OnSelect i | _ -> ()) }
                         let described = Semantic(optionInfo, Ui.interactive ui rid (fun () -> p.OnSelect i) row)
-                        shift 4.0f (4.0f + float32 i * 30.0f) described)
-                let mh = float32 p.Options.Length * 30.0f + 8.0f
+                        shift 4.0f (4.0f + float32 i * rowH) described)
+                let mh = float32 p.Options.Length * rowH + 8.0f
                 shift 0.0f (h + 4.0f)
                     (Semantic(Semantics.create (id + "/list") Role.ListBox name,
                               Group [ rectangle { bounds 0.0f 0.0f p.Width mh; radius th.Radius; fill th.Surface

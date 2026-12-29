@@ -11,6 +11,8 @@ open FSharp.Graphics.SceneDsl
 /// caret (a line that is the total of the lines below it), and the cells are asked for as functions, when they are on screen.  Opening and folding is the application's
 /// (it decides which lines there are); scrolling and the selection are `State`, which the application keeps.
 ///
+/// A mouse drags a range of cells; a finger (`Ui.byFinger`) drags the table itself, and a tap does what a click does, when the finger is lifted.
+///
 /// The arithmetic is separate from the drawing (`hit`, `key`, `reveal`, `clamp` are plain functions), so that it is tested without a canvas.
 module Grid =
 
@@ -184,8 +186,11 @@ module Grid =
         let bw = bodyWidth f
         let bh = bodyHeight f
         let fs = th.FontSize
-        // a cell is one line: what does not fit wraps, and the clip cuts exactly there
+        // a cell is one line: what does not fit is cut at a character and ends with an ellipsis (a word dropped without a sign reads as another name)
         let lineH = fs * (Ui.textStyle ui fs th.Text).LineHeight
+        let oneLine (room: float32) (style: TextStyle) (text: string) : Scene =
+            let room = Scalar.max' 0.0f room
+            Clip(Rect.create 0.0f 0.0f room lineH, Text(Ui.ellipsis ui fs room text, style))
         let ty = (m.RowHeight - fs * 1.2f) * 0.5f
         // the lines and columns that are in the window, and where they start
         let r0 = int (s.OffsetY / m.RowHeight)
@@ -227,7 +232,7 @@ module Grid =
                             let inset = if dot.IsSome then 14.0f else 0.0f
                             if dot.IsSome then
                                 yield rectangle { bounds (colX j + 9.0f) (y + m.RowHeight * 0.5f - 4.0f) 8.0f 8.0f; radius 4.0f; fill dot.Value }
-                            yield shift (colX j + 8.0f + inset) (y + ty) (Clip(Rect.create 0.0f 0.0f (m.ColWidth - 16.0f - inset) lineH, Text(cell.Text, (if cell.Left then left else right) (if cell.Muted then th.TextMuted else th.Text))))
+                            yield shift (colX j + 8.0f + inset) (y + ty) (oneLine (m.ColWidth - 16.0f - inset) ((if cell.Left then left else right) (if cell.Muted then th.TextMuted else th.Text)) cell.Text)
                 for j in 0 .. nc - 1 do
                     yield rectangle { bounds (colX j + m.ColWidth - 1.0f) 0.0f 1.0f bh; fill th.Border }
                 // a range: the part of it that is in the window, tinted and framed; the cell with the cursor is drawn over it
@@ -255,7 +260,7 @@ module Grid =
                     let indent = 10.0f + float32 line.Level * 16.0f
                     if line.Group then yield caret line.Open th.Text (indent) (y + m.RowHeight * 0.5f)
                     let at = indent + 16.0f
-                    yield shift at (y + ty) (Clip(Rect.create 0.0f 0.0f (Scalar.max' 0.0f (m.HeaderWidth - at - 8.0f)) lineH, Text(line.Label, left th.Text)))
+                    yield shift at (y + ty) (oneLine (m.HeaderWidth - at - 8.0f) (left th.Text) line.Label)
                 yield rectangle { bounds (m.HeaderWidth - 1.0f) 0.0f 1.0f bh; fill th.Border }
             ]
 
@@ -275,7 +280,7 @@ module Grid =
                     // the room of a mark is kept only where there is one
                     let marked = sortedUp.IsSome || line.Group
                     let room = m.ColWidth - (if marked then 32.0f else 16.0f)
-                    yield shift (x + (if marked && not atLeft then 24.0f else 8.0f)) hy (Clip(Rect.create 0.0f 0.0f room lineH, Text(line.Label, (if atLeft then left else right) th.Text)))
+                    yield shift (x + (if marked && not atLeft then 24.0f else 8.0f)) hy (oneLine room ((if atLeft then left else right) th.Text) line.Label)
                     yield rectangle { bounds (x + m.ColWidth - 1.0f) 0.0f 1.0f m.HeaderHeight; fill th.Border }
                 yield rectangle { bounds 0.0f (m.HeaderHeight - 1.0f) bw 1.0f; fill th.Border }
             ]
@@ -283,7 +288,7 @@ module Grid =
         let corner =
             Group [
                 rectangle { bounds 0.0f 0.0f m.HeaderWidth m.HeaderHeight; fill th.SurfaceRaised }
-                shift 10.0f ((m.HeaderHeight - fs * 1.2f) * 0.5f) (Clip(Rect.create 0.0f 0.0f (m.HeaderWidth - 20.0f) lineH, Text(p.Corner, left th.TextMuted)))
+                shift 10.0f ((m.HeaderHeight - fs * 1.2f) * 0.5f) (oneLine (m.HeaderWidth - 20.0f) (left th.TextMuted) p.Corner)
                 rectangle { bounds 0.0f (m.HeaderHeight - 1.0f) m.HeaderWidth 1.0f; fill th.Border }
                 rectangle { bounds (m.HeaderWidth - 1.0f) 0.0f 1.0f m.HeaderHeight; fill th.Border }
             ]
@@ -303,6 +308,10 @@ module Grid =
                     yield rectangle { bounds (m.HeaderWidth + (bw - w) * (s.OffsetX / maxX)) (f.Height - 7.0f) w 4.0f; radius 2.0f; fill thumb }
             ]
 
+        // the headers and the lit cells are square: paint what lies outside the rounded corners in the colour of the page behind (a ring as wide as the radius, cut at the frame)
+        let corners =
+            let r = th.Radius
+            Clip(Rect.create 0.0f 0.0f f.Width f.Height, rectangle { bounds (-0.5f * r) (-0.5f * r) (f.Width + r) (f.Height + r); radius (1.5f * r); stroke th.Background r })
         let drawn =
             Group [
                 rectangle { bounds 0.0f 0.0f f.Width f.Height; radius th.Radius; fill th.Surface }
@@ -311,6 +320,7 @@ module Grid =
                 Clip(Rect.create m.HeaderWidth 0.0f bw m.HeaderHeight, shift m.HeaderWidth 0.0f colHeader)
                 corner
                 bars
+                corners
                 rectangle { bounds 0.5f 0.5f (f.Width - 1.0f) (f.Height - 1.0f); radius th.Radius; stroke th.Border 1.0f }
                 Ui.focusRing ui id f.Width f.Height th.Radius
             ]
@@ -318,6 +328,28 @@ module Grid =
         // the state as a drag has left it: the press and every move that follows are one gesture on the closure that took the press (the router keeps it until the release), so the range
         // is built on this and not on `s`, which is the state of the frame that was drawn when the button went down
         let drag : State option ref = ref None
+        // what a press does: at once under a mouse, at the release under a finger, which may turn out to scroll the table
+        let press (pt: Vec2) =
+            match hit f s pt.X pt.Y with
+            | InBody(r, c) ->
+                if ui.State.Shift && s.Selected.IsSome then
+                    // Shift+click stretches the selection from where it started
+                    let next = reveal f r c { s with Selected = Some(r, c); Anchor = (match s.Anchor with Some _ -> s.Anchor | None -> s.Selected) }
+                    drag.Value <- Some next
+                    p.OnState next
+                elif s.Selected = Some(r, c) && s.Anchor.IsNone then p.OnOpen r c
+                else
+                    let next = reveal f r c { s with Selected = Some(r, c); Anchor = None }
+                    drag.Value <- Some next
+                    p.OnState next
+            | InRowHeader r ->
+                if (p.Row r).Group then p.OnToggleRow r
+                else p.OnState(reveal f r (max 0 selCol) { s with Selected = Some(r, max 0 selCol); Anchor = None })
+            | InColHeader c -> if (p.Col c).Group then p.OnToggleCol c else onSort c
+            | Corner | Outside -> ()
+        let finger = Ui.byFinger ui
+        // a finger's press, and whether it has become a scroll
+        let held : (Vec2 * bool) voption ref = ref ValueNone
         let handle (e: InputEvent) : bool =
             match e with
             | Scroll d ->
@@ -329,23 +361,20 @@ module Grid =
                 true
             | PointerDown(pt, 0) ->
                 ui.Send(ui.Lift(UiMsg.Focus id))
-                (match hit f s pt.X pt.Y with
-                 | InBody(r, c) ->
-                    if ui.State.Shift && s.Selected.IsSome then
-                        // Shift+click stretches the selection from where it started
-                        let next = reveal f r c { s with Selected = Some(r, c); Anchor = (match s.Anchor with Some _ -> s.Anchor | None -> s.Selected) }
-                        drag.Value <- Some next
-                        p.OnState next
-                    elif s.Selected = Some(r, c) && s.Anchor.IsNone then p.OnOpen r c
-                    else
-                        let next = reveal f r c { s with Selected = Some(r, c); Anchor = None }
-                        drag.Value <- Some next
-                        p.OnState next
-                 | InRowHeader r ->
-                    if (p.Row r).Group then p.OnToggleRow r
-                    else p.OnState(reveal f r (max 0 selCol) { s with Selected = Some(r, max 0 selCol); Anchor = None })
-                 | InColHeader c -> if (p.Col c).Group then p.OnToggleCol c else onSort c
-                 | Corner | Outside -> ())
+                if finger then held.Value <- ValueSome(pt, false) else press pt
+                true
+            | PointerMove pt when held.Value.IsSome ->
+                let p0, scrolling = held.Value.Value
+                if scrolling || Scalar.max' (abs (pt.X - p0.X)) (abs (pt.Y - p0.Y)) > ScrollView.slop then
+                    held.Value <- ValueSome(p0, true)
+                    p.OnState(clamp f { s with OffsetX = s.OffsetX + p0.X - pt.X; OffsetY = s.OffsetY + p0.Y - pt.Y })
+                true
+            | PointerUp _ when held.Value.IsSome ->
+                let p0, scrolling = held.Value.Value
+                held.Value <- ValueNone
+                if not scrolling then
+                    press p0
+                    drag.Value <- None
                 true
             | PointerMove pt when drag.Value.IsSome ->
                 let cur = drag.Value.Value

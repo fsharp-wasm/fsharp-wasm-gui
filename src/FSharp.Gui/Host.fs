@@ -21,6 +21,37 @@ type Program<'Model, 'Msg> =
       /// the scene: what the user sees
       View: Ui<'Msg> -> Vec2 -> 'Model -> Scene }
 
+/// Brings an element into view: every scroll region around it is moved by what is missing.
+module private Reveal =
+    [<Literal>]
+    let private Margin = 8.0f
+
+    /// How far a region that shows `view` has to scroll for `target`; a target larger than the view shows its top.
+    let private by (view: Rect) (target: Rect) : float32 =
+        if target.Y < view.Y then target.Y - view.Y - Margin
+        elif target.Y + target.H > view.Y + view.H then min (target.Y + target.H - view.Y - view.H + Margin) (target.Y - view.Y)
+        else 0.0f
+
+    /// True when a region was asked to move.
+    let run (text: ITextEngine) (id: string) (scene: Scene) : bool =
+        let nodes = SemanticTree.collect (Resolve.resolve text 10000.0f scene)
+        match nodes |> Array.tryFindIndex (fun n -> n.Info.Id = id) with
+        | None -> false
+        | Some at ->
+            let rec out (target: Rect) (i: int) (moved: bool) =
+                if i < 0 then moved
+                else
+                    let node = nodes.[i]
+                    let region = node.Info
+                    // whatever says how far it is scrolled and holds the element: a scroll region, the navigation of the shell
+                    let delta = if region.Max > region.Min then by node.Laid target else 0.0f
+                    let to' = Scalar.clamp region.Min (max region.Min region.Max) (region.Now + delta)
+                    if delta = 0.0f || to' = region.Now then out target node.Parent moved
+                    else
+                        region.Act(SemanticAction.SetValue to')
+                        out (Rect.create target.X (target.Y - (to' - region.Now)) target.W target.H) node.Parent true
+            out nodes.[at].Laid nodes.[at].Parent false
+
 /// Runs a program on a canvas: it holds the model, and the state of the pointer and the focus.  A scene's event handlers call `Dispatch`, which runs `Update` at once, so that what a click does is
 /// on the screen in the next frame; `Build` draws the model.  `clock` reads milliseconds (the host's `Gfx.now` in a browser, a stopwatch under .NET).
 type Host<'Model, 'Msg>(text: ITextEngine, program: Program<'Model, 'Msg>, init: 'Model, clock: unit -> float) =
@@ -51,10 +82,24 @@ type Host<'Model, 'Msg>(text: ITextEngine, program: Program<'Model, 'Msg>, init:
         | None -> ()
         version <- version + 1
 
+    /// What points, as the platform says it: a finger, or a mouse or pen.  It is told before the event of that pointer, and the scene is to be built again before that event is delivered
+    /// (a canvas host: `Invalidate`).
+    member this.Finger(finger: bool) = this.Dispatch(program.Lift(UiMsg.Finger finger))
+
     /// The scene of the model for a canvas of `size`.  A canvas of another size is told to the model first: a page is held inside its window.
     member this.Build(time: float32, size: Vec2) : Scene =
         match program.Fit size model with
         | Some fit -> this.Dispatch fit
         | None -> ()
-        let ui : Ui<'Msg> = { Theme = program.Theme size model; Text = text; State = uiState; Time = time; Lift = program.Lift; Send = this.Dispatch }
-        program.View ui size model
+        // a finger has targets of its own size, whatever the program chose for the window: a tablet is as wide as a desk
+        let theme = program.Theme size model
+        let theme = if uiState.Finger = ValueSome true then Theme.touch theme else theme
+        let scene () =
+            program.View { Theme = theme; Text = text; State = uiState; Time = time; Lift = program.Lift; Send = this.Dispatch } size model
+        let drawn = scene ()
+        // where a key put the focus may be out of sight: the regions around it are moved, and the scene is what they show then
+        match uiState.Reveal with
+        | ValueNone -> drawn
+        | ValueSome id ->
+            uiState <- { uiState with Reveal = ValueNone }
+            if Reveal.run text id drawn then scene () else drawn

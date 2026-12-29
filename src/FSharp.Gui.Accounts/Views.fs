@@ -45,7 +45,10 @@ module AccountViews =
                 let focus () = change { state with Focus = i }
                 let id = "dialog-" + input.Key
                 let field =
-                    if input.Options.IsEmpty then TextField.viewLine ui id input.Label input.Secret "" input.Text.Text input.Text.Caret (state.Focus = i) inner focus
+                    if input.Secret then
+                        TextField.viewSecret ui id input.Label state.Revealed input.Text.Text input.Text.Caret (state.Focus = i) inner focus (fun () ->
+                            change { state with Focus = i; Revealed = not state.Revealed })
+                    elif input.Options.IsEmpty then TextField.viewLine ui id input.Label false "" input.Text.Text input.Text.Caret (state.Focus = i) inner focus
                     else
                         let turn (by: int) () =
                             change { state with Focus = i; Inputs = state.Inputs |> List.mapi (fun k x -> if k = i then AccountForm.turned by x else x) }

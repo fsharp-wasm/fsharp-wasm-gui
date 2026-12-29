@@ -122,6 +122,28 @@ let private form =
             let nodes = SemanticTree.walk scene
             Expect.isTrue (nodes |> Array.exists (fun s -> s.Id = "f/name" && s.Role = Role.TextBox && s.Value = "Chola")) "a line"
             Expect.equal (nodes |> Array.filter (fun s -> s.Role = Role.Option) |> Array.length) 2 "the open list"
+        testCase "a date is picked from its month, paged to, or typed" <| fun () ->
+            let ui = mkUi ()
+            let today = Dates.days (2026, 12, 28)
+            let due = [ Form.field "born" "Date of birth" (Form.Day today) "2018-12-13"; Form.field "note" "Note" Form.Line "" ]
+            let state = ref { Form.start with Open = Some "born" }
+            let committed = ResizeArray<string * string>()
+            let nodes () =
+                Form.view ui "f" { Fields = due; State = state.Value; Width = 344.0f; OnState = (fun s -> state.Value <- s); OnCommit = (fun f v -> committed.Add((f, v))); OnPick = ignore }
+                |> SemanticTree.walk
+            let press (id: string) = (nodes () |> Array.find (fun s -> s.Id = id)).Act SemanticAction.Activate
+            Expect.equal (nodes () |> Array.filter (fun s -> s.Selected) |> Array.map (fun s -> s.Name)) [| "13 Dec 2018" |] "the month of the date"
+            press "f/born/year-back"
+            press "f/born/next"
+            Expect.equal state.Value.Month (Some(Dates.days (2018, 1, 1))) "a year back and a month on"
+            press "f/born/day/31"
+            Expect.equal (List.ofSeq committed, state.Value) ([ "born", "2018-01-31" ], Form.start) "picked, and closed"
+            state.Value <- { Form.start with Open = Some "born" }
+            press "f/born"
+            Expect.equal (state.Value.Editing |> Option.map fst, state.Value.Open) (Some "born", Some "born") "a second press writes, the calendar stays"
+            match Form.key due false "Tab" (Form.typed "5.1.2019" state.Value) with
+            | Form.Commit(field, text, next) -> Expect.equal (field, text, next.Editing |> Option.map fst) ("born", "5.1.2019", Some "note") "typed, and on to the next line"
+            | _ -> failwith "Tab should commit"
     ]
 
 let private frameParts =

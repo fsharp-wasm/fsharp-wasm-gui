@@ -56,5 +56,8 @@ module Theme =
     /// The theme for a touch screen: what a finger hits is 44 px at the least (the size that Apple's and Material's guidelines ask for); nothing that is drawn changes size, a smaller control gets a larger hit area.
     let touch (th: Theme) : Theme = { th with Target = max th.Target 44.0f }
 
+    /// Whether the theme is one for a finger: a widget that a mouse and a finger work differently (a grid: a drag selects, or scrolls) asks this.
+    let isTouch (th: Theme) : bool = th.Target >= 44.0f
+
     /// The theme for an application that is worked with a thumb, by people who do not work with computers: controls of 48 px, letters of 16, more air.
     let roomy (th: Theme) : Theme = { th with ControlHeight = 48.0f; Target = max th.Target 48.0f; FontSize = 16.0f; PadX = 16.0f; Gap = 12.0f; Radius = 12.0f }

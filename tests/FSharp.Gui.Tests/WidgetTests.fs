@@ -430,6 +430,30 @@ let tabsTests () =
     (match root with Reactive(h, _) -> h (KeyDown "ArrowRight") |> ignore | _ -> ())
     check "tabs: the right arrow of a browser moves the focused tab to the next" (chosen.Value = "e2" && delivered.Value = "")
 
+    // a strip with less room than its tabs need keeps the selected one in sight, and what is beside it
+    reset ()
+    let phone = mkUi ()
+    let narrow (selected: string) = { Tabs.make tabs selected (fun id -> chosen.Value <- id) with Width = 200.0f }
+    let widths = Tabs.layout phone tabs
+    let total = widths |> List.sumBy (fun (_, _, w) -> w)
+    check "tabs: a strip that has room does not move" (Tabs.offset phone { narrow "e2" with Width = total } = 0.0f)
+    check "tabs: at the first tab it is at its start, at the last at its end" (Tabs.offset phone (narrow "pivot") = 0.0f && Tabs.offset phone (narrow "e2") = total - 200.0f)
+    let (_, x1, w1) = widths.[1]
+    check "tabs: a tab between them is in the middle" (abs (x1 - Tabs.offset phone (narrow "e1") + w1 * 0.5f - 100.0f) < 0.01f)
+    // the last tab, which is far beyond the room, is where it is drawn: a tap on it there is a tap on it, and a tap to the left of the strip's room is on nothing
+    chosen.Value <- ""
+    let (_, x2, w2) = widths.[2]
+    let strip2 = Tabs.viewNamed phone "tabs" "Open tables" (narrow "e2")
+    let d4 = Hit.Dispatcher()
+    let tap (x: float32) =
+        d4.Handle(strip2, PointerMove(Vec2.create x 10.0f)) |> ignore
+        d4.Handle(strip2, PointerDown(Vec2.create x 10.0f, 0)) |> ignore
+        d4.Handle(strip2, PointerUp(Vec2.create x 10.0f, 0)) |> ignore
+    tap (x2 + 12.0f)
+    check "tabs: what has moved out of the room is not hit" (x2 + 12.0f > 200.0f && chosen.Value = "")
+    tap (x2 - (total - 200.0f) + 12.0f)
+    check "tabs: and what has moved into it is" (chosen.Value = "e2")
+
 // ── 7b. the toolbar ────────────────────────────────────────────────────────
 let toolbarTests () =
     reset ()
@@ -902,6 +926,22 @@ let thumbTests () =
     check "tab bar: the items are tabs, the menu button is gone" (tabs |> Array.exists (fun x -> x.Id = "app/nav/orders" && x.Role = Role.Tab && x.Name = "Orders, 2 waiting") && not (tabs |> Array.exists (fun x -> x.Id = "app/menu")))
     (find "app/nav/orders" shell).Act SemanticAction.Activate
     check "tab bar: a tap goes there" (selected.Value = "orders")
+    // more items than a bar holds: four are named, the rest are behind "More", which opens the drawer above the bar
+    let drawn = ref false
+    let many =
+        { frame with
+            Items = frame.Items @ [ item "stock" "Stock" (Some { Count = 3; Tone = Shell.Alert }); item "settings" "Settings" None ]
+            Tabs = [ "orders"; "home" ]; OnDrawer = (fun v -> drawn.Value <- v) }
+    let closed = Shell.view ui "app" many phone Empty
+    let bar = nodes closed
+    check "tab bar: the named items are the tabs, in the order they are named" ((bar |> Array.filter (fun x -> x.Role = Role.Tab) |> Array.map (fun x -> x.Id)) = [| "app/nav/orders"; "app/nav/home" |])
+    check "tab bar: what waits behind More is counted on it" ((find "app/more-tab" closed).Name = "More, 3 waiting")
+    (find "app/more-tab" closed).Act SemanticAction.Activate
+    check "tab bar: More opens the drawer" drawn.Value
+    let opened = Shell.view ui "app" { many with DrawerOpen = true } phone Empty
+    check "tab bar: the drawer has every item, with ids of its own" (nodes opened |> Array.exists (fun x -> x.Id = "app/more/nav/settings"))
+    (find "app/more/nav/settings" opened).Act SemanticAction.Activate
+    check "tab bar: a choice in the drawer goes there and closes it" (selected.Value = "settings" && not drawn.Value)
 
 // ── 8. the grid ────────────────────────────────────────────────────────────
 let gridFrame : Grid.Frame = { Rows = 1000; Cols = 12; Width = 240.0f + 4.0f * 112.0f; Height = 32.0f + 10.0f * 28.0f; Metrics = Grid.metrics }
@@ -935,6 +975,7 @@ let gridTests () =
         (key "Enter" (sel 4 2) = Grid.Open(4, 2) && key "Space" (sel 4 2) = Grid.ToggleRow 4 && Grid.key f true "Space" (sel 4 2) = Grid.ToggleCol 2)
     check "grid: other keys, and any key on an empty table, are left alone" (key "x" (sel 1 1) = Grid.Ignored && Grid.key { f with Rows = 0 } false "Down" Grid.start = Grid.Ignored)
 
+
     // the widget: only what is in the window is asked for
     reset ()
     let ui = mkUi ()
@@ -962,6 +1003,19 @@ let gridTests () =
         | Transform(_, c) | Clip(_, c) | Reactive(_, c) | Semantic(_, c) -> overOneLine c
         | _ -> false
     check "grid: a cell and a header show one line, never the top of a second" (not (overOneLine scene))
+    // what does not fit is cut with a sign that it was, never dropped word by word ("Kaunda Hamoonga" must not read "Kaunda")
+    let long = "Kaunda Hamoonga of the Kingfishers, who is away this week"
+    let named : Grid.Line = { Label = long; Level = 0; Group = false; Open = false }
+    let cut = Grid.view (mkUi ()) "grid" "Ledger" { props (sel 0 0) with Corner = long; Row = (fun _ -> named); Col = (fun _ -> named); Cell = fun _ _ -> { Text = long; Muted = false; Left = true } }
+    let rec clipped (s: Scene) : (float32 * string * TextStyle) list =
+        match s with
+        | Clip(r, Text(t, st)) -> [ r.W, t, st ]
+        | Group cs -> List.collect clipped cs
+        | Transform(_, c) | Clip(_, c) | Reactive(_, c) | Semantic(_, c) -> clipped c
+        | _ -> []
+    check "grid: a text that does not fit ends with an ellipsis and fits its cell, its header and its corner"
+        (let all = clipped cut
+         not all.IsEmpty && all |> List.forall (fun (w, t, st) -> t.EndsWith "…" && ui.Text.Layout(t, st, 0.0f).Width <= w + 0.01f))
     let g = find "grid" scene
     check "grid: a region of its own, named, with the selected cell as its value" (g.Role = Role.Grid && g.Name = "Ledger" && g.Value = "Row 4, Col 2: 402")
     check "grid: the keys are in its description" (g.Description.Contains "Arrow keys")
@@ -1045,6 +1099,74 @@ let gridTests () =
     check "grid: scrolled far down it still asks for a window's worth" (asked.Value = 10 * 4)
     check "grid: and says what it shows" ((find "grid" (Grid.view (mkUi ()) "grid" "Ledger" (props { Grid.start with OffsetY = 500.0f * 28.0f; Selected = Some(502, 1) }))).Value = "Row 502, Col 1: 50201")
 
+    // under a finger (a touch theme) a drag scrolls the table, and a tap does what a click does, once the finger is lifted
+    reset ()
+    let thumbUi = (let u = mkUi () in { u with Theme = Theme.touch u.Theme })
+    let under (st: Grid.State) = Grid.view thumbUi "grid" "Ledger" (props st)
+    let thumb = Hit.Dispatcher()
+    let finger (scene: Scene) (from: Vec2) (moves: Vec2 list) =
+        thumb.Handle(scene, PointerMove from) |> ignore
+        thumb.Handle(scene, PointerDown(from, 0)) |> ignore
+        for m in moves do thumb.Handle(scene, PointerMove m) |> ignore
+        thumb.Handle(scene, PointerUp((match List.tryLast moves with Some m -> m | None -> from), 0)) |> ignore
+    shown.Value <- Grid.start
+    log.Value <- ""
+    finger (under Grid.start) (at (cellX 2) (cellY 5)) [ at (cellX 2 - 40.0f) (cellY 5 - 100.0f) ]
+    check "grid: a finger that drags scrolls the table with it" (shown.Value.OffsetX = 40.0f && shown.Value.OffsetY = 100.0f)
+    check "grid: and selects nothing and opens nothing" (shown.Value.Selected = None && log.Value = "")
+    shown.Value <- { Grid.start with OffsetY = 100.0f }
+    finger (under shown.Value) (at (cellX 0) (cellY 2)) [ at (cellX 0) (cellY 2 + 300.0f) ]
+    check "grid: it stops where the table starts" (shown.Value.OffsetY = 0.0f)
+    shown.Value <- Grid.start
+    let tapped = under Grid.start
+    thumb.Handle(tapped, PointerDown(at (cellX 1) (cellY 2), 0)) |> ignore
+    check "grid: a finger that is only down has done nothing yet" (shown.Value = Grid.start)
+    thumb.Handle(tapped, PointerMove(at (cellX 1 + 4.0f) (cellY 2 + 4.0f))) |> ignore
+    thumb.Handle(tapped, PointerUp(at (cellX 1 + 4.0f) (cellY 2 + 4.0f), 0)) |> ignore
+    check "grid: a tap, which is never quite still, selects the cell when the finger is lifted" (shown.Value.Selected = Some(2, 1) && shown.Value.OffsetY = 0.0f)
+    let after = shown.Value
+    thumb.Handle(tapped, PointerMove(at (cellX 3) (cellY 6))) |> ignore
+    check "grid: what moves after the tap stretches no range" (shown.Value = after)
+    finger (under after) (at (cellX 1) (cellY 2)) []
+    check "grid: a tap on the selected cell opens it" (log.Value = "open 2,1")
+    log.Value <- ""
+    finger (under Grid.start) (at 20.0f (cellY 0)) [ at 20.0f (cellY 0 - 3.0f) ]
+    check "grid: a tap on a total folds or opens it" (log.Value = "row 0")
+    log.Value <- ""
+    finger (under Grid.start) (at 20.0f (cellY 0)) [ at 20.0f (cellY 0 - 60.0f) ]
+    check "grid: a drag that began on a total does not" (log.Value = "")
+
+    // where the platform says what points, that decides, not the theme: a finger on a wide page scrolls, a mouse under a touch theme selects
+    reset ()
+    let told (theme: Theme) (by: bool) (st: Grid.State) =
+        let u = mkUi ()
+        Grid.view { u with Theme = theme; State = UiState.update u.State (UiMsg.Finger by) } "grid" "Ledger" (props st)
+    shown.Value <- Grid.start
+    finger (told Theme.dark true Grid.start) (at (cellX 2) (cellY 5)) [ at (cellX 2) (cellY 5 - 100.0f) ]
+    check "grid: a finger on a wide page (no touch theme) scrolls" (shown.Value.OffsetY = 100.0f && shown.Value.Selected = None)
+    shown.Value <- Grid.start
+    finger (told (Theme.touch Theme.dark) false Grid.start) (at (cellX 0) (cellY 1)) [ at (cellX 1) (cellY 2) ]
+    check "grid: a mouse under a touch theme selects a range" (shown.Value.OffsetY = 0.0f && shown.Value.Anchor = Some(1, 0) && shown.Value.Selected = Some(2, 1))
+    check "what points: the platform's word before the theme's" (
+        let u = mkUi ()
+        let by (v: bool) = { u with State = UiState.update u.State (UiMsg.Finger v) }
+        not (Ui.byFinger u) && Ui.byFinger { u with Theme = Theme.touch u.Theme } && Ui.byFinger (by true) && not (Ui.byFinger { by false with Theme = Theme.touch u.Theme }))
+
+    // the options of a dropdown are as high as a finger needs
+    reset ()
+    let menu (theme: Theme) =
+        let u = mkUi ()
+        Dropdown.view { u with Theme = theme } "d" { Options = [ "One"; "Two" ]; Selected = 0; Open = true; Width = 200.0f; OnToggle = ignore; OnSelect = fun i -> log.Value <- "option " + string i }
+    let pick (theme: Theme) (y: float32) =
+        log.Value <- ""
+        let scene, d5 = menu theme, Hit.Dispatcher()
+        d5.Handle(scene, PointerDown(at 20.0f y, 0)) |> ignore
+        d5.Handle(scene, PointerUp(at 20.0f y, 0)) |> ignore
+        log.Value
+    let below (theme: Theme) (y: float32) = theme.ControlHeight + 8.0f + y
+    check "dropdown: a row is 30 high under a mouse" (pick Theme.dark (below Theme.dark 45.0f) = "option 1")
+    check "dropdown: and 44 under a finger" (pick (Theme.touch Theme.dark) (below Theme.dark 40.0f) = "option 0" && pick (Theme.touch Theme.dark) (below Theme.dark 60.0f) = "option 1")
+
 let textTests () =
     // what a browser says for a key is the character, with the layout and Shift applied: all of these were dropped
     let apply shift key = TextEdit.apply shift key ""
@@ -1086,6 +1208,17 @@ let chartTests () =
     check "charts: and when it leaves" (heard.Value = None)
     check "charts: the pointer over a mark lights it and shows its card" (countNodes (view [] (Some(Vec2.create 120.0f 200.0f))) > countNodes chart || countNodes (view [] (Some(Vec2.create 60.0f 100.0f))) > countNodes chart)
     check "charts: a series that is switched off is not drawn" (countNodes (view [ "Team" ] None) < countNodes chart)
+    // any figure: a mark that is tied to data can be pressed
+    let tile = { Mark.make "tile" RectMark [| 20.0f; 20.0f; 100.0f; 60.0f |] Theme.dark.Indicator with Ties = [| "Rent" |]; Tip = { Title = "Rent"; Name = "Rent"; Value = "1" } }
+    let figure =
+        Figure.make (fun view ->
+            let plan = Plot.plan view (Plot.create |> Plot.title "Costs")
+            { plan with Pick = Nearest; Target = { plan.Target with Marks = [| tile |] } })
+    let chosen = ResizeArray<string>()
+    let shown selected = Chart.figureWith dark [] selected None ignore ignore (fun names -> chosen.AddRange names) figure 400.0f 240.0f
+    d.Handle(shown [], PointerDown(Vec2.create 60.0f 40.0f, 0)) |> ignore
+    d.Handle(shown [], PointerDown(Vec2.create 300.0f 200.0f, 0)) |> ignore
+    check "charts: a press on a mark of a figure tells its names, a press beside it nothing" (List.ofSeq chosen = [ "Rent" ])
 
 let propertiesTests () =
     let ui = mkUi ()
@@ -1177,6 +1310,19 @@ let hostTests () =
     check "host: and only once" (host.Version = 8)
     let scene = host.Build(0.0f, Vec2.create 360.0f 640.0f)
     check "host: the window is the size it was told" (host.Model.Window.X = 360.0f && (match Resolve.bounds (Resolve.resolve TextEngine.approximate 10000.0f scene) with Some b -> b.H > 0.0f | None -> false))
+    let before = host.Version
+    host.Finger true
+    check "host: what points is told to the state of the pointer, and the scene is out of date" (host.State.Finger = ValueSome true && host.Version = before + 1)
+    host.Finger false
+    check "host: and a mouse again" (host.State.Finger = ValueSome false)
+    let button (h: Host<Counter, CounterMsg>) =
+        Resolve.bounds (Resolve.resolve TextEngine.approximate 10000.0f (h.Build(0.0f, Vec2.create 1000.0f 600.0f))) |> Option.map (fun b -> b.H)
+    let host3 = Host<Counter, CounterMsg>(TextEngine.approximate, { program with View = (fun ui _ _ -> Button.view ui "b" (Button.make "x" ignore)) }, { Count = 0; Window = Vec2.zero; Asking = false }, clock)
+    let forMouse = button host3
+    host3.Finger true
+    check "host: a finger has a finger's targets on a wide window too" (button host3 <> forMouse)
+    host3.Finger false
+    check "host: and a mouse the program's theme again" (button host3 = forMouse)
     // the theme is the program's for the size and the model: what it chose reaches the widgets of the scene
     let drawn (h: Host<Counter, CounterMsg>) (w: float32) = Resolve.bounds (Resolve.resolve TextEngine.approximate 10000.0f (h.Build(0.0f, Vec2.create w 600.0f))) |> Option.map (fun b -> b.H)
     let host2 = Host<Counter, CounterMsg>(TextEngine.approximate, { program with View = (fun ui _ _ -> Button.view ui "b" (Button.make "x" ignore)) }, { Count = 0; Window = Vec2.zero; Asking = false }, clock)
