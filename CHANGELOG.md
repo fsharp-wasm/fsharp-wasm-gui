@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- 2026-12-29: **accounts on a phone**: where the buttons leave the name no room they stand below it (`AccountViews.people`, `.space`); `peopleHeightAt` and `spaceHeightAt` say how high that is.
 - 2026-12-29: **Enter and Space stay with the application in a text box that is written** (#15): since the keyboard change of 0.2.5-preview every focused text box took them, so a field could not be ended, a space not typed and a line of the code editor not broken without `rootClaiming`. Only a box that is shown and not yet written (`Ui.closed`: a form's field, `TextField.viewLine` without the focus) is opened by them.
 - 2026-12-28: **keyboard**: Enter opens a text field that is only read; Up and Down walk tabs, lists and scroll regions in reading order, and the focus goes with the chosen tab or page; a form's choice turns under the arrows; what the focus moves to is scrolled into view (`Host`, with `SemanticNode.Laid` of fsharp-wasm-graphics), in the navigation too; the "+" of a board's columns are one stop of Tab and the arrows walk them.
 - 2026-12-28: a grid's square headers no longer stick out of its rounded corners; a scroll region no longer cuts the outline of a widget at its edge.
