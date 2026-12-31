@@ -2,6 +2,7 @@ namespace FSharp.Gui
 
 open FSharp.Math
 open FSharp.Graphics.Core
+open FSharp.Graphics.Primitives
 open FSharp.Graphics.Scene
 open FSharp.Graphics.SceneDsl
 open FSharp.Wasm.Edit
@@ -50,6 +51,20 @@ module DocumentView =
                             rectangle { bounds (r.X + 6.0f) (r.Y + 3.0f) 2.0f 8.0f; fill th.OnAccent } ]
                 else Empty ]
 
+    /// The colours of a box are those its author gave; on a dark ground a fill is thinned, so that the light text on it is still read.
+    let private outline (th: Theme) (points: Vec2[]) (fill: Flow.Ink voption) (stroke: Flow.Ink voption) (width: float32) : Scene =
+        let dark = int th.Text.R + int th.Text.G + int th.Text.B > 384
+        let color (ink: Flow.Ink) =
+            match ink with
+            | Flow.Ink.Rgb c -> Color.hex (uint32 c)
+            | _ -> th.Border
+        let paint =
+            match fill with
+            | ValueSome ink -> Solid(if dark then Color.withAlpha 0.22f (color ink) else color ink)
+            | ValueNone -> Solid Color.Transparent
+        let line = match stroke with ValueSome ink -> Some(Stroke.create (Solid(color ink)) width) | ValueNone -> None
+        Scene.Shape(PrimitiveShape.Path(PolygonSdf points, paint, line, None))
+
     let view (ui: Ui<'m>) (id: string) (name: string) (p: Props) : Scene =
         let th = ui.Theme
         let page = p.Page
@@ -70,6 +85,7 @@ module DocumentView =
                 | Bar r when seen r -> under.Add(box r th.Control)
                 | Stroke r when seen r -> under.Add(box r th.Border)
                 | CheckMark(r, on, _) when seen r -> over.Add(checkBox th r on)
+                | Outline(points, fill, stroke, width) when points.Length > 2 && seen (Rect.boundsOf (List.ofArray points)) -> under.Add(outline th points fill stroke width)
                 | Picture(r, source, line, col) when seen r ->
                     over.Add(Scene.Image(Pictures.id source, r, 1.0f))
                     // a mark or the selection that holds the picture frames it

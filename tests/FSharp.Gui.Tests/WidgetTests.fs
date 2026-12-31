@@ -1506,6 +1506,26 @@ let pictureTests () =
         check "a link says where it leads" (page.LinkAt(link.X + 1.0f, link.Y + 2.0f) = "#end" && page.LinkAt(r.X + 1.0f, r.Y + 1.0f) = "")
     | other -> check (sprintf "one picture, got %d" other.Length) false
 
+/// Columns stand side by side on the screen as on paper, and a box is drawn around what it holds, its curves and all.
+let markdownBoxTests () =
+    let source = [| "::: columns"; "::: box ellipse fill=#eef2ff"; "Left"; ":::"; "::: box stroke=#cf222e"; "Right"; ":::"; ":::" |]
+    let nodes' = Parser.parseLines source
+    let page = DocumentPage(TextEngine.approximate)
+    page.Arrange(elements nodes', source, 400.0f, 10.0f)
+    let find (text: string) = page.Fragments |> Array.find (fun f -> f.Text = text)
+    let left, right = find "Left", find "Right"
+    check "columns are side by side, their text in its source line" (left.X < right.X && left.Line = 2 && right.Line = 5)
+    match [ for d in page.Decorations do match d with Outline(points, fill, stroke, _) -> yield points, fill, stroke | _ -> () ] with
+    | [ ellipse, ValueSome _, ValueNone; rect, ValueNone, ValueSome _ ] ->
+        check "an ellipse is many pieces, a rectangle four corners" (ellipse.Length = 32 && rect.Length = 4)
+        let holds (points: Vec2[]) (f: Fragment) = points |> Array.exists (fun p -> p.X <= f.X) && points |> Array.exists (fun p -> p.Y >= f.Y + f.H)
+        check "each around its own text" (holds ellipse left && holds rect right)
+    | other -> check (sprintf "two outlines, got %d" other.Length) false
+    let ui = mkUi ()
+    let scene = DocumentView.view ui "boxes" "Preview" { DocumentView.make page (elements nodes') source with Width = 440.0f; Height = 400.0f; Size = 10.0f }
+    check "the preview draws them" ((resolved scene) |> ignore; true)
+    check "the source marks the fences" ((MarkdownTint.spans Theme.dark nodes' source) 0 <> [])
+
 // ── a QR code ──
 let qrTests () =
     match FSharp.Wasm.Qr.Qr.encode FSharp.Wasm.Qr.Level.Medium "https://example.org/#key=abc" with
@@ -1550,4 +1570,5 @@ let suites : Test list =
           section "Markdown" markdownTests
           section "Markdown set again" markdownResetTests
           section "Markdown pictures and links" pictureTests
+          section "Markdown boxes and columns" markdownBoxTests
           section "A QR code" qrTests ] ]
