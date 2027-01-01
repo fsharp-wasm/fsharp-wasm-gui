@@ -66,6 +66,18 @@ let find (id: string) (scene: Scene) = nodes scene |> Array.find (fun s -> s.Id 
 let resolved (scene: Scene) = Resolve.resolve TextEngine.approximate 10000.0f scene
 let size (scene: Scene) = match Resolve.bounds (resolved scene) with Some b -> b | None -> Rect.zero
 
+/// The texts a scene draws, in the order they are drawn.
+let drawnTexts (scene: Scene) : string list =
+    let found = ResizeArray<string>()
+    let rec walk (s: Scene) =
+        match s with
+        | Text(t, _) -> found.Add t
+        | Group items | Stack(_, items) -> List.iter walk items
+        | Clip(_, c) | Padding(_, c) | Transform(_, c) | Opacity(_, c) | Reactive(_, c) | Semantic(_, c) | Cursor(_, c) | Animated(_, c) -> walk c
+        | _ -> ()
+    walk scene
+    List.ofSeq found
+
 let semanticsTests () =
     reset ()
     let ui = mkUi ()
@@ -110,6 +122,13 @@ let semanticsTests () =
     check "combo box: role, value and expanded state" (let d = all |> Array.find (fun s -> s.Id = "v") in d.Role = Role.ComboBox && d.Value = "B" && d.Expanded = ValueSome true)
     check "combo box: an open menu lists its options, the selected one is marked"
         (all |> Array.filter (fun s -> s.Role = Role.Option) |> Array.map (fun s -> s.Name, s.Selected) = [| "A", false; "B", true |])
+
+    let longName = "Slow customers and late deliveries"
+    let narrow = Dropdown.viewNamed ui "v" "Variant" { Options = [ longName ]; Selected = 0; Open = true; Width = 90.0f; OnToggle = ignore; OnSelect = ignore }
+    let named = nodes narrow
+    check "combo box: a choice longer than the box is cut in what is drawn, not in what it says"
+        (named |> Array.exists (fun s -> s.Role = Role.ComboBox && s.Value = longName) && named |> Array.exists (fun s -> s.Role = Role.Option && s.Name = longName)
+         && (let drawn = drawnTexts narrow in drawn.Length = 2 && drawn |> List.forall (fun t -> t.EndsWith "…")))
 
     check "label: a heading is a heading, a body text is static text"
         ((nodes (Label.view ui Label.Heading "Inspector")).[0].Role = Role.Heading 2 && (nodes (Label.view ui Label.Body "Hello")).[0].Role = Role.StaticText)
@@ -507,21 +526,11 @@ let toolbarTests () =
     check "toolbar: a button that is not in a toolbar leaves its arrows to the application" (keyed "save" "ArrowRight" = (Some "save", "Right"))
     reset ()
     // the tooltip of the tool under the pointer: its name and its key, held inside the width that is given
-    let texts (s: Scene) =
-        let found = ResizeArray<string>()
-        let rec walk (s: Scene) =
-            match s with
-            | Text(t, _) -> found.Add t
-            | Group items -> List.iter walk items
-            | Transform(_, c) -> walk c
-            | _ -> ()
-        walk s
-        List.ofSeq found
     let hint (tool: string) = if tool = "new" then "Ctrl+N" else ""
     let over (tool: string) = { mkUi () with State = { UiState.empty with Hover = Some("tools/" + tool) } }
-    check "toolbar: no tooltip without a tool under the pointer" (texts (Toolbar.tooltip ui "tools" 400.0f hint entries) = [])
-    check "toolbar: the tooltip names the tool and its key" (texts (Toolbar.tooltip (over "new") "tools" 400.0f hint entries) = [ "New project"; "Ctrl+N" ])
-    check "toolbar: a tool without a key has its name alone" (texts (Toolbar.tooltip (over "up") "tools" 400.0f hint entries) = [ "Move up"; "" ])
+    check "toolbar: no tooltip without a tool under the pointer" (drawnTexts (Toolbar.tooltip ui "tools" 400.0f hint entries) = [])
+    check "toolbar: the tooltip names the tool and its key" (drawnTexts (Toolbar.tooltip (over "new") "tools" 400.0f hint entries) = [ "New project"; "Ctrl+N" ])
+    check "toolbar: a tool without a key has its name alone" (drawnTexts (Toolbar.tooltip (over "up") "tools" 400.0f hint entries) = [ "Move up"; "" ])
     // the places
     let placed = Toolbar.layout ui entries
     let side = Toolbar.toolSize ui

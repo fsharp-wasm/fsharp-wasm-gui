@@ -550,7 +550,8 @@ module Dropdown =
             Group [
                 rectangle { bounds 0.0f 0.0f p.Width h; radius th.Radius; fill th.Background
                             stroke (if p.Open || focused then th.Focus else th.Control) (if focused then 2.0f else 1.5f) }
-                shift 10.0f ty (Text(current, Ui.textStyle ui th.FontSize th.Text))
+                // the chosen one ends before the chevron, however long it is
+                shift 10.0f ty (Text(Ui.ellipsis ui th.FontSize (p.Width - 36.0f) current, Ui.textStyle ui th.FontSize th.Text))
                 // chevron
                 Group [ Shape(Path(LineSdf(Vec2.create (p.Width - 22.0f) (h * 0.5f - 2.0f), Vec2.create (p.Width - 16.0f) (h * 0.5f + 3.0f), 1.8f), Solid th.Control, None, None))
                         Shape(Path(LineSdf(Vec2.create (p.Width - 16.0f) (h * 0.5f + 3.0f), Vec2.create (p.Width - 10.0f) (h * 0.5f - 2.0f), 1.8f), Solid th.Control, None, None)) ]
@@ -577,7 +578,7 @@ module Dropdown =
                             Group [
                                 rectangle { bounds 0.0f 0.0f (p.Width - 8.0f) rowH; radius 6.0f
                                             fill (if hot then th.Accent elif i = p.Selected then th.SurfaceRaised else Color.Transparent) }
-                                shift 10.0f ((rowH - 20.0f) * 0.5f) (Text(o, Ui.textStyle ui th.FontSize (if hot then th.OnAccent else th.Text)))
+                                shift 10.0f ((rowH - 20.0f) * 0.5f) (Text(Ui.ellipsis ui th.FontSize (p.Width - 28.0f) o, Ui.textStyle ui th.FontSize (if hot then th.OnAccent else th.Text)))
                             ]
                         let optionInfo =
                             { Semantics.create rid Role.Option o with
