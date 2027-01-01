@@ -63,13 +63,16 @@ type Host<'Model, 'Msg>(text: ITextEngine, program: Program<'Model, 'Msg>, init:
     member _.Model = model
     member _.State = uiState
 
+    /// Called after every message, when the model and the focus are settled: what a host over a core program (`Host.ofCore`) carries out the commands in, so that a command answered at once is a message after this one, not inside it.
+    member val Settled : unit -> unit = ignore with get, set
+
     /// Counts the messages `Update` has seen: a host that draws only what changed compares it between frames.
     member _.Version = version
 
     /// What the last message cost, in milliseconds.
     member _.LastUpdateMs = lastMs
 
-    member _.Dispatch(msg: 'Msg) =
+    member this.Dispatch(msg: 'Msg) =
         match program.Unlift msg with
         | Some u -> uiState <- UiState.update uiState u
         | None -> ()
@@ -81,6 +84,7 @@ type Host<'Model, 'Msg>(text: ITextEngine, program: Program<'Model, 'Msg>, init:
         | Some id -> uiState <- UiState.update uiState (UiMsg.Focus id)
         | None -> ()
         version <- version + 1
+        this.Settled()
 
     /// What points, as the platform says it: a finger, or a mouse or pen.  It is told before the event of that pointer, and the scene is to be built again before that event is delivered
     /// (a canvas host: `Invalidate`).
@@ -103,3 +107,20 @@ type Host<'Model, 'Msg>(text: ITextEngine, program: Program<'Model, 'Msg>, init:
         | ValueSome id ->
             uiState <- { uiState with Reveal = ValueNone }
             if Reveal.run text id drawn then scene () else drawn
+
+module Host =
+    /// A host over a core program (`FSharp.Wasm.Elmish`, docs/elmish.md of the core): its `Update` returns the commands that it asks, and `perform` carries them out, after the message is settled, with the host's own `Dispatch` to answer.  `shell` says what the toolkit needs
+    /// (`Lift`, `Unlift`, `Focus`, `Theme`, `Fit`, `View`; its own `Update` is not used).  The `Emit`s of an update are applied at once, in order, inside that update, as `Program.step` does: they do not pass `Unlift`, so a toolkit message
+    /// is not emitted.  What `Init` asked is performed when the host is made.
+    let ofCore (text: ITextEngine) (shell: Program<'Model, 'Msg>) (core: FSharp.Wasm.Elmish.Program<'Model, 'Msg>) (perform: ('Msg -> unit) -> FSharp.Wasm.Elmish.Cmd<'Msg> -> unit) (clock: unit -> float) : Host<'Model, 'Msg> =
+        let pending = System.Collections.Generic.Queue<FSharp.Wasm.Elmish.Cmd<'Msg>>()
+        let update model msg =
+            let model', asked = FSharp.Wasm.Elmish.Program.step core model [ msg ]
+            asked |> List.iter pending.Enqueue
+            model'
+        let init, asked = FSharp.Wasm.Elmish.Program.init core
+        let host = Host(text, { shell with Update = update }, init, clock)
+        // a command is carried out once the message that asked it is settled; an answer that comes at once is the next message
+        host.Settled <- fun () -> while pending.Count > 0 do perform host.Dispatch (pending.Dequeue())
+        asked |> List.iter (perform host.Dispatch)
+        host

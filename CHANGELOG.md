@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- 2027-01-01: **`Host.ofCore`**: a host over a program of the one Elmish loop (`FSharp.Wasm.Elmish`, core docs/elmish.md): the update returns its commands, `perform` carries them out once the message is settled (new `Host.Settled`). `Program` and `Ui<'Msg>` are unchanged (`area`, #20). `FSharp.Gui` now references `FSharp.Wasm.Elmish`.
 - 2027-01-01: **diagrams in the preview** (`::: diagram`): arranged by `FSharp.Graphics.Diagrams.Layered` through `DocumentDiagram.arrange`, which is also what `PdfWrite.renderArranged` takes. `Decoration` has a case more (`Arrow`); `FSharp.Gui.Document` needs `FSharp.Graphics.Diagrams`.
 - 2026-12-31: **the preview draws a document as paper does**: pictures and links to headings, the layout of `FSharp.Wasm.Info.Flow`, and columns and boxes (rectangle, round, ellipse, diamond). `Decoration` has two cases more (`Picture`, `Figure`); needs the core and graphics of the next platform release.
 - 2026-12-29: **accounts on a phone**: where the buttons leave the name no room they stand below it (`AccountViews.people`, `.space`); `peopleHeightAt` and `spaceHeightAt` say how high that is.
