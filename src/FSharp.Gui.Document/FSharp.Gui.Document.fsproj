@@ -17,6 +17,7 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../FSharp.Gui/FSharp.Gui.fsproj" />
+    <PackageReference Include="FSharp.Graphics.Diagrams" />
     <PackageReference Include="FSharp.Wasm.Graph" />
     <PackageReference Include="FSharp.Wasm.Info" />
   </ItemGroup>

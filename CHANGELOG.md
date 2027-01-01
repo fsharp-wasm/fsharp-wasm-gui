@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- 2027-01-01: **diagrams in the preview** (`::: diagram`): arranged by `FSharp.Graphics.Diagrams.Layered` through `DocumentDiagram.arrange`, which is also what `PdfWrite.renderArranged` takes. `Decoration` has a case more (`Arrow`); `FSharp.Gui.Document` needs `FSharp.Graphics.Diagrams`.
+- 2026-12-31: **the preview draws a document as paper does**: pictures and links to headings, the layout of `FSharp.Wasm.Info.Flow`, and columns and boxes (rectangle, round, ellipse, diamond). `Decoration` has two cases more (`Picture`, `Figure`); needs the core and graphics of the next platform release.
 - 2026-12-29: **accounts on a phone**: where the buttons leave the name no room they stand below it (`AccountViews.people`, `.space`); `peopleHeightAt` and `spaceHeightAt` say how high that is.
 - 2026-12-29: **Enter and Space stay with the application in a text box that is written** (#15): since the keyboard change of 0.2.5-preview every focused text box took them, so a field could not be ended, a space not typed and a line of the code editor not broken without `rootClaiming`. Only a box that is shown and not yet written (`Ui.closed`: a form's field, `TextField.viewLine` without the focus) is opened by them.
 - 2026-12-28: **keyboard**: Enter opens a text field that is only read; Up and Down walk tabs, lists and scroll regions in reading order, and the focus goes with the chosen tab or page; a form's choice turns under the arrows; what the focus moves to is scrolled into view (`Host`, with `SemanticNode.Laid` of fsharp-wasm-graphics), in the navigation too; the "+" of a board's columns are one stop of Tab and the arrows walk them.

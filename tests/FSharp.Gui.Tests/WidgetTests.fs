@@ -66,6 +66,18 @@ let find (id: string) (scene: Scene) = nodes scene |> Array.find (fun s -> s.Id 
 let resolved (scene: Scene) = Resolve.resolve TextEngine.approximate 10000.0f scene
 let size (scene: Scene) = match Resolve.bounds (resolved scene) with Some b -> b | None -> Rect.zero
 
+/// The texts a scene draws, in the order they are drawn.
+let drawnTexts (scene: Scene) : string list =
+    let found = ResizeArray<string>()
+    let rec walk (s: Scene) =
+        match s with
+        | Text(t, _) -> found.Add t
+        | Group items | Stack(_, items) -> List.iter walk items
+        | Clip(_, c) | Padding(_, c) | Transform(_, c) | Opacity(_, c) | Reactive(_, c) | Semantic(_, c) | Cursor(_, c) | Animated(_, c) -> walk c
+        | _ -> ()
+    walk scene
+    List.ofSeq found
+
 let semanticsTests () =
     reset ()
     let ui = mkUi ()
@@ -110,6 +122,13 @@ let semanticsTests () =
     check "combo box: role, value and expanded state" (let d = all |> Array.find (fun s -> s.Id = "v") in d.Role = Role.ComboBox && d.Value = "B" && d.Expanded = ValueSome true)
     check "combo box: an open menu lists its options, the selected one is marked"
         (all |> Array.filter (fun s -> s.Role = Role.Option) |> Array.map (fun s -> s.Name, s.Selected) = [| "A", false; "B", true |])
+
+    let longName = "Slow customers and late deliveries"
+    let narrow = Dropdown.viewNamed ui "v" "Variant" { Options = [ longName ]; Selected = 0; Open = true; Width = 90.0f; OnToggle = ignore; OnSelect = ignore }
+    let named = nodes narrow
+    check "combo box: a choice longer than the box is cut in what is drawn, not in what it says"
+        (named |> Array.exists (fun s -> s.Role = Role.ComboBox && s.Value = longName) && named |> Array.exists (fun s -> s.Role = Role.Option && s.Name = longName)
+         && (let drawn = drawnTexts narrow in drawn.Length = 2 && drawn |> List.forall (fun t -> t.EndsWith "…")))
 
     check "label: a heading is a heading, a body text is static text"
         ((nodes (Label.view ui Label.Heading "Inspector")).[0].Role = Role.Heading 2 && (nodes (Label.view ui Label.Body "Hello")).[0].Role = Role.StaticText)
@@ -507,21 +526,11 @@ let toolbarTests () =
     check "toolbar: a button that is not in a toolbar leaves its arrows to the application" (keyed "save" "ArrowRight" = (Some "save", "Right"))
     reset ()
     // the tooltip of the tool under the pointer: its name and its key, held inside the width that is given
-    let texts (s: Scene) =
-        let found = ResizeArray<string>()
-        let rec walk (s: Scene) =
-            match s with
-            | Text(t, _) -> found.Add t
-            | Group items -> List.iter walk items
-            | Transform(_, c) -> walk c
-            | _ -> ()
-        walk s
-        List.ofSeq found
     let hint (tool: string) = if tool = "new" then "Ctrl+N" else ""
     let over (tool: string) = { mkUi () with State = { UiState.empty with Hover = Some("tools/" + tool) } }
-    check "toolbar: no tooltip without a tool under the pointer" (texts (Toolbar.tooltip ui "tools" 400.0f hint entries) = [])
-    check "toolbar: the tooltip names the tool and its key" (texts (Toolbar.tooltip (over "new") "tools" 400.0f hint entries) = [ "New project"; "Ctrl+N" ])
-    check "toolbar: a tool without a key has its name alone" (texts (Toolbar.tooltip (over "up") "tools" 400.0f hint entries) = [ "Move up"; "" ])
+    check "toolbar: no tooltip without a tool under the pointer" (drawnTexts (Toolbar.tooltip ui "tools" 400.0f hint entries) = [])
+    check "toolbar: the tooltip names the tool and its key" (drawnTexts (Toolbar.tooltip (over "new") "tools" 400.0f hint entries) = [ "New project"; "Ctrl+N" ])
+    check "toolbar: a tool without a key has its name alone" (drawnTexts (Toolbar.tooltip (over "up") "tools" 400.0f hint entries) = [ "Move up"; "" ])
     // the places
     let placed = Toolbar.layout ui entries
     let side = Toolbar.toolSize ui
@@ -1481,6 +1490,65 @@ let markdownResetTests () =
         check ("set again, " + name) (set kept lines 160.0f = set (DocumentPage(TextEngine.approximate)) lines 160.0f)
     check "set again at another width" (set kept doc 90.0f = set (DocumentPage(TextEngine.approximate)) doc 90.0f)
 
+/// A picture stands at its size once it is there, its description stands in for it until then; a press on a link to a part says so.
+let pictureTests () =
+    let source = [| "See ![the plan](plan.png) and [the end](#end)."; ""; "![](gone.png)"; ""; "## End" |]
+    let mutable arrived = 0
+    let pictures =
+        { new IPictures with
+            member _.Size(src) = if arrived > 0 && src = "plan.png" then ValueSome(struct (400.0f, 100.0f)) else ValueNone
+            member _.Arrived = arrived }
+    let page = DocumentPage(TextEngine.approximate, pictures)
+    let document = elements (Parser.parseLines source)
+    page.Arrange(document, source, 200.0f, 10.0f)
+    let shows (text: string) = page.Fragments |> Array.exists (fun f -> f.Text.Contains text)
+    let drawn () = [ for d in page.Decorations do match d with Picture(r, src, line, col) -> yield r, src, line, col | _ -> () ]
+    check "without the picture its description is read" (shows "the plan" && shows "image" && (drawn ()).IsEmpty)
+    let before = page.Height
+    arrived <- 1
+    page.Arrange(document, source, 200.0f, 10.0f)
+    match drawn () with
+    | [ r, "plan.png", 0, 6 ] ->
+        check "no wider than the row, in proportion" (r.W = 200.0f && r.H = 50.0f && page.Height > before && not (shows "the plan"))
+        check "a press on it is a press on its description" (page.PosAt(r.X + 100.0f, r.Y + 25.0f) = Some(at 0 6))
+        let link = page.Fragments |> Array.find (fun f -> f.Link = "#end" && f.Text <> "")
+        check "a link says where it leads" (page.LinkAt(link.X + 1.0f, link.Y + 2.0f) = "#end" && page.LinkAt(r.X + 1.0f, r.Y + 1.0f) = "")
+    | other -> check (sprintf "one picture, got %d" other.Length) false
+
+/// Columns stand side by side on the screen as on paper, and a box is drawn around what it holds, its curves and all.
+let markdownBoxTests () =
+    let source = [| "::: columns"; "::: box ellipse fill=#eef2ff"; "Left"; ":::"; "::: box stroke=#cf222e"; "Right"; ":::"; ":::" |]
+    let nodes' = Parser.parseLines source
+    let page = DocumentPage(TextEngine.approximate)
+    page.Arrange(elements nodes', source, 400.0f, 10.0f)
+    let find (text: string) = page.Fragments |> Array.find (fun f -> f.Text = text)
+    let left, right = find "Left", find "Right"
+    check "columns are side by side, their text in its source line" (left.X < right.X && left.Line = 2 && right.Line = 5)
+    match [ for d in page.Decorations do match d with Figure(form, r, paint) -> yield form, r, paint | _ -> () ] with
+    | [ FSharp.Wasm.Info.Flow.Form.Ellipse, ellipse, a; FSharp.Wasm.Info.Flow.Form.Rectangle 0.0, rect, b ] ->
+        check "the first is filled, the second only stroked" (a.Fill.IsSome && a.Stroke.IsNone && b.Fill.IsNone && b.Stroke.IsSome)
+        let holds (r: Rect) (f: Fragment) = r.X <= f.X && f.X < r.X + r.W && r.Y <= f.Y && f.Y + f.H <= r.Y + r.H
+        check "each around its own text" (holds ellipse left && holds rect right)
+    | other -> check (sprintf "an ellipse and a rectangle, got %d figures" other.Length) false
+    let ui = mkUi ()
+    let scene = DocumentView.view ui "boxes" "Preview" { DocumentView.make page (elements nodes') source with Width = 440.0f; Height = 400.0f; Size = 10.0f }
+    check "the preview draws them" ((resolved scene) |> ignore; true)
+    check "the source marks the fences" ((MarkdownTint.spans Theme.dark nodes' source) 0 <> [])
+
+// ── a diagram ──
+let markdownDiagramTests () =
+    let source = [| "::: diagram"; "::: box round name=a"; "Draft"; ":::"; "::: box diamond name=b"; "Checked?"; ":::"; "a -> b"; "b -> a: no"; ":::" |]
+    let said = elements (Parser.parseLines source)
+    let page = DocumentPage(TextEngine.approximate)
+    page.Arrange(said, source, 400.0f, 10.0f)
+    let find (text: string) = page.Fragments |> Array.find (fun f -> f.Text = text)
+    let draft, check' = find "Draft", find "Checked?"
+    check "laid out by the layers: one under the other, their words in their source lines" (draft.Y < check'.Y && draft.Line = 2 && check'.Line = 5)
+    check "a link each way" ([ for d in page.Decorations do match d with Arrow(way, _) -> yield way | _ -> () ].Length = 2)
+    let ui = mkUi ()
+    let scene = DocumentView.view ui "diagram" "Preview" { DocumentView.make page said source with Width = 440.0f; Height = 400.0f; Size = 10.0f }
+    resolved scene |> ignore
+
 // ── a QR code ──
 let qrTests () =
     match FSharp.Wasm.Qr.Qr.encode FSharp.Wasm.Qr.Level.Medium "https://example.org/#key=abc" with
@@ -1524,4 +1592,7 @@ let suites : Test list =
           section "The split pane" splitTests
           section "Markdown" markdownTests
           section "Markdown set again" markdownResetTests
+          section "Markdown pictures and links" pictureTests
+          section "Markdown boxes and columns" markdownBoxTests
+          section "Markdown diagrams" markdownDiagramTests
           section "A QR code" qrTests ] ]

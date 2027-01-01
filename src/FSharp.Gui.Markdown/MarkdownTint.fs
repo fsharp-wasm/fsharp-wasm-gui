@@ -48,7 +48,8 @@ module MarkdownTint =
                 for l in n.First .. n.Last do fill l 0 System.Int32.MaxValue Fenced
             | FrontMatter _ ->
                 for l in n.First .. n.Last do fill l 0 System.Int32.MaxValue Meta
-            | Quote children ->
+            | Quote children
+            | Div(_, children) ->
                 for l in n.First .. n.Last do fill l 0 System.Int32.MaxValue Marker
                 List.iter node children
             | Block.List(_, items) ->
