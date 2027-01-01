@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- 2027-01-01: **`FSharp.Gui.Screen`** (new satellite): a screen that a person authors, as data: `Info.Element`s of the kinds `ui.button label heading toggle check slider text progress card divider box icon` drawn by `Screen.view` with the widgets of the toolkit; ids derived from the scope and the node id (`Screen.id`); events named, bound by the program (`Bind`); kinds added to `Screen.standard` by the application. Step 1 of docs/widget-graph.md; first consumer the widget editor, whose frames it equals byte for byte (fsharp-wasm-ide).
 - 2027-01-01: **`Host.ofCore`**: a host over a program of the one Elmish loop (`FSharp.Wasm.Elmish`, core docs/elmish.md): the update returns its commands, `perform` carries them out once the message is settled (new `Host.Settled`). `Program` and `Ui<'Msg>` are unchanged (`area`, #20). `FSharp.Gui` now references `FSharp.Wasm.Elmish`.
 - 2027-01-01: **diagrams in the preview** (`::: diagram`): arranged by `FSharp.Graphics.Diagrams.Layered` through `DocumentDiagram.arrange`, which is also what `PdfWrite.renderArranged` takes. `Decoration` has a case more (`Arrow`); `FSharp.Gui.Document` needs `FSharp.Graphics.Diagrams`.
 - 2026-12-31: **the preview draws a document as paper does**: pictures and links to headings, the layout of `FSharp.Wasm.Info.Flow`, and columns and boxes (rectangle, round, ellipse, diamond). `Decoration` has two cases more (`Picture`, `Figure`); needs the core and graphics of the next platform release.
