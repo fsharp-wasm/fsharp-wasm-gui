@@ -1515,12 +1515,12 @@ let markdownBoxTests () =
     let find (text: string) = page.Fragments |> Array.find (fun f -> f.Text = text)
     let left, right = find "Left", find "Right"
     check "columns are side by side, their text in its source line" (left.X < right.X && left.Line = 2 && right.Line = 5)
-    match [ for d in page.Decorations do match d with Outline(points, fill, stroke, _) -> yield points, fill, stroke | _ -> () ] with
-    | [ ellipse, ValueSome _, ValueNone; rect, ValueNone, ValueSome _ ] ->
-        check "an ellipse is many pieces, a rectangle four corners" (ellipse.Length = 32 && rect.Length = 4)
-        let holds (points: Vec2[]) (f: Fragment) = points |> Array.exists (fun p -> p.X <= f.X) && points |> Array.exists (fun p -> p.Y >= f.Y + f.H)
+    match [ for d in page.Decorations do match d with Figure(form, r, paint) -> yield form, r, paint | _ -> () ] with
+    | [ FSharp.Wasm.Info.Flow.Form.Ellipse, ellipse, a; FSharp.Wasm.Info.Flow.Form.Rectangle 0.0, rect, b ] ->
+        check "the first is filled, the second only stroked" (a.Fill.IsSome && a.Stroke.IsNone && b.Fill.IsNone && b.Stroke.IsSome)
+        let holds (r: Rect) (f: Fragment) = r.X <= f.X && f.X < r.X + r.W && r.Y <= f.Y && f.Y + f.H <= r.Y + r.H
         check "each around its own text" (holds ellipse left && holds rect right)
-    | other -> check (sprintf "two outlines, got %d" other.Length) false
+    | other -> check (sprintf "an ellipse and a rectangle, got %d figures" other.Length) false
     let ui = mkUi ()
     let scene = DocumentView.view ui "boxes" "Preview" { DocumentView.make page (elements nodes') source with Width = 440.0f; Height = 400.0f; Size = 10.0f }
     check "the preview draws them" ((resolved scene) |> ignore; true)

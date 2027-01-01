@@ -51,19 +51,26 @@ module DocumentView =
                             rectangle { bounds (r.X + 6.0f) (r.Y + 3.0f) 2.0f 8.0f; fill th.OnAccent } ]
                 else Empty ]
 
-    /// The colours of a box are those its author gave; on a dark ground a fill is thinned, so that the light text on it is still read.
-    let private outline (th: Theme) (points: Vec2[]) (fill: Flow.Ink voption) (stroke: Flow.Ink voption) (width: float32) : Scene =
+    /// A box with the primitive of its form.  Its colours are those its author gave; on a dark ground a fill is thinned, so that the light text on it is still read.
+    let private figure (th: Theme) (form: Flow.Form) (r: Rect) (paint: Flow.Paint) : Scene =
         let dark = int th.Text.R + int th.Text.G + int th.Text.B > 384
         let color (ink: Flow.Ink) =
             match ink with
             | Flow.Ink.Rgb c -> Color.hex (uint32 c)
             | _ -> th.Border
-        let paint =
-            match fill with
+        let fill =
+            match paint.Fill with
             | ValueSome ink -> Solid(if dark then Color.withAlpha 0.22f (color ink) else color ink)
             | ValueNone -> Solid Color.Transparent
-        let line = match stroke with ValueSome ink -> Some(Stroke.create (Solid(color ink)) width) | ValueNone -> None
-        Scene.Shape(PrimitiveShape.Path(PolygonSdf points, paint, line, None))
+        let line = match paint.Stroke with ValueSome ink -> Some(Stroke.create (Solid(color ink)) (float32 paint.Width)) | ValueNone -> None
+        let centre = Vec2.create (r.X + r.W * 0.5f) (r.Y + r.H * 0.5f)
+        Scene.Shape(
+            match form with
+            | Flow.Form.Rectangle radius -> Shapes.rectFull(r, CornerRadius.all (float32 radius), fill, line, None)
+            | Flow.Form.Ellipse -> PrimitiveShape.Ellipse { Center = centre; RadiusX = r.W * 0.5f; RadiusY = r.H * 0.5f; Fill = fill; Stroke = line; Shadow = None }
+            | Flow.Form.Diamond ->
+                let corners = [| Vec2.create centre.X r.Y; Vec2.create (r.X + r.W) centre.Y; Vec2.create centre.X (r.Y + r.H); Vec2.create r.X centre.Y |]
+                PrimitiveShape.Path(PolygonSdf corners, fill, line, None))
 
     let view (ui: Ui<'m>) (id: string) (name: string) (p: Props) : Scene =
         let th = ui.Theme
@@ -85,7 +92,7 @@ module DocumentView =
                 | Bar r when seen r -> under.Add(box r th.Control)
                 | Stroke r when seen r -> under.Add(box r th.Border)
                 | CheckMark(r, on, _) when seen r -> over.Add(checkBox th r on)
-                | Outline(points, fill, stroke, width) when points.Length > 2 && seen (Rect.boundsOf (List.ofArray points)) -> under.Add(outline th points fill stroke width)
+                | Figure(form, r, paint) when seen r -> under.Add(figure th form r paint)
                 | Picture(r, source, line, col) when seen r ->
                     over.Add(Scene.Image(Pictures.id source, r, 1.0f))
                     // a mark or the selection that holds the picture frames it

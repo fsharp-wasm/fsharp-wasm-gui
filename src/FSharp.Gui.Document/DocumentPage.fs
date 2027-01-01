@@ -46,8 +46,8 @@ type Decoration =
     | CheckMark of Rect * checked': bool * line: int
     /// A picture that is there, and where its description begins in the source.
     | Picture of Rect * source: string * line: int * col: int
-    /// The outline of a box, its curves as short straight pieces: the points in order, and what it is painted with.
-    | Outline of points: Vec2[] * fill: Flow.Ink voption * stroke: Flow.Ink voption * width: float32
+    /// The outline of a box: its form, where it is and what it is painted with.
+    | Figure of Flow.Form * Rect * Flow.Paint
 
 /// A top-level block as it was set, from its own top and its first source line.
 type private Laid = { Fragments: Fragment[]; Decorations: Decoration[]; Height: float32 }
@@ -100,31 +100,6 @@ type DocumentPage(text: ITextEngine, ?pictures: IPictures) =
 
     let rectOf (r: Flow.Rect) = Rect.create (float32 r.X) (float32 r.Y) (float32 r.W) (float32 r.H)
 
-    let point (p: Flow.Point) = Vec2.create (float32 p.X) (float32 p.Y)
-
-    /// An outline as a polygon: a curve of a box is small, so eight pieces of it are smooth.
-    let flatten (shape: Flow.Segment[]) : Vec2[] =
-        let out = ResizeArray<Vec2>()
-        let mutable at = Vec2.create 0.0f 0.0f
-        let towards (a: Vec2) (b: Vec2) (t: float32) = Vec2.add a (Vec2.scale t (Vec2.sub b a))
-        for segment in shape do
-            match segment with
-            | Flow.MoveTo p
-            | Flow.LineTo p ->
-                at <- point p
-                out.Add at
-            | Flow.CurveTo(c1, c2, p) ->
-                let a, b, c, d = at, point c1, point c2, point p
-                for i in 1 .. 8 do
-                    let t = float32 i / 8.0f
-                    let ab, bc, cd = towards a b t, towards b c t, towards c d t
-                    out.Add(towards (towards ab bc t) (towards bc cd t) t)
-                at <- d
-            | Flow.Close -> ()
-        // a polygon closes itself: a last point on the first would be a side without a direction
-        if out.Count > 1 && Vec2.distanceSq out.[0] out.[out.Count - 1] < 0.01f then out.RemoveAt(out.Count - 1)
-        out.ToArray()
-
     let moveRect (dy: float32) (r: Rect) = Rect.create r.X (r.Y + dy) r.W r.H
     let move (dy: float32) (lines: int) (f: Fragment) = { f with Y = f.Y + dy; Line = (if f.Line < 0 then f.Line else f.Line + lines) }
     let moveDecoration (dy: float32) (lines: int) (d: Decoration) =
@@ -134,7 +109,7 @@ type DocumentPage(text: ITextEngine, ?pictures: IPictures) =
         | Stroke r -> Stroke(moveRect dy r)
         | CheckMark(r, on, line) -> CheckMark(moveRect dy r, on, (if line < 0 then line else line + lines))
         | Picture(r, source, line, col) -> Picture(moveRect dy r, source, (if line < 0 then line else line + lines), col)
-        | Outline(points, fill, stroke, width) -> Outline(points |> Array.map (fun p -> Vec2.create p.X (p.Y + dy)), fill, stroke, width)
+        | Figure(form, r, paint) -> Figure(form, moveRect dy r, paint)
 
     /// Set one block at the top of the page, its lines relative to its first source line `from`.
     let lay (node: Element) (from: int) (first: bool) : Laid =
@@ -162,7 +137,9 @@ type DocumentPage(text: ITextEngine, ?pictures: IPictures) =
                 own.Add
                     { X = float32 r.X; Y = float32 r.Y; H = float32 r.H; Text = Element.str "alt" e; Font = font { Bold = false; Italic = true; Mono = false }; Size = size; Ink = Ink.Muted
                       Strike = false; Underline = false; Link = ""; Line = at.Line; Col = at.Col }
-            | Flow.Shape(shape, paint) -> drawn.Add(Outline(flatten shape, paint.Fill, paint.Stroke, float32 paint.Width))
+            | Flow.Figure(form, r, paint) -> drawn.Add(Figure(form, rectOf r, paint))
+            // paths are what a drawing is made of, and this host draws none
+            | Flow.Shape _ -> ()
         // in reading order: blocks do not overlap, so the page is in order when each of them is
         { Fragments = own |> Seq.map (move 0.0f -from) |> Array.ofSeq |> Array.sortBy (fun f -> struct (f.Y, f.X))
           Decorations = drawn |> Seq.map (moveDecoration 0.0f -from) |> Array.ofSeq
