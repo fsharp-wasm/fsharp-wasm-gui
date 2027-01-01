@@ -1526,6 +1526,20 @@ let markdownBoxTests () =
     check "the preview draws them" ((resolved scene) |> ignore; true)
     check "the source marks the fences" ((MarkdownTint.spans Theme.dark nodes' source) 0 <> [])
 
+// ── a diagram ──
+let markdownDiagramTests () =
+    let source = [| "::: diagram"; "::: box round name=a"; "Draft"; ":::"; "::: box diamond name=b"; "Checked?"; ":::"; "a -> b"; "b -> a: no"; ":::" |]
+    let said = elements (Parser.parseLines source)
+    let page = DocumentPage(TextEngine.approximate)
+    page.Arrange(said, source, 400.0f, 10.0f)
+    let find (text: string) = page.Fragments |> Array.find (fun f -> f.Text = text)
+    let draft, check' = find "Draft", find "Checked?"
+    check "laid out by the layers: one under the other, their words in their source lines" (draft.Y < check'.Y && draft.Line = 2 && check'.Line = 5)
+    check "a link each way" ([ for d in page.Decorations do match d with Arrow(way, _) -> yield way | _ -> () ].Length = 2)
+    let ui = mkUi ()
+    let scene = DocumentView.view ui "diagram" "Preview" { DocumentView.make page said source with Width = 440.0f; Height = 400.0f; Size = 10.0f }
+    resolved scene |> ignore
+
 // ── a QR code ──
 let qrTests () =
     match FSharp.Wasm.Qr.Qr.encode FSharp.Wasm.Qr.Level.Medium "https://example.org/#key=abc" with
@@ -1571,4 +1585,5 @@ let suites : Test list =
           section "Markdown set again" markdownResetTests
           section "Markdown pictures and links" pictureTests
           section "Markdown boxes and columns" markdownBoxTests
+          section "Markdown diagrams" markdownDiagramTests
           section "A QR code" qrTests ] ]

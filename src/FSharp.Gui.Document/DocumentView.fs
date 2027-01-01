@@ -93,6 +93,7 @@ module DocumentView =
                 | Stroke r when seen r -> under.Add(box r th.Border)
                 | CheckMark(r, on, _) when seen r -> over.Add(checkBox th r on)
                 | Figure(form, r, paint) when seen r -> under.Add(figure th form r paint)
+                | Arrow(way, _) when seen (Rect.boundsOf (List.ofArray way)) -> under.Add(FSharp.Graphics.Diagrams.Diagram.arrow th.TextMuted 1.2f way)
                 | Picture(r, source, line, col) when seen r ->
                     over.Add(Scene.Image(Pictures.id source, r, 1.0f))
                     // a mark or the selection that holds the picture frames it

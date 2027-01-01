@@ -8,6 +8,35 @@ open FSharp.Wasm.Edit
 open FSharp.Wasm.Graph
 open FSharp.Wasm.Info
 
+/// The layout of the scene's diagrams as the arrangement of a document's: `Flow.Host.Arrange` for a preview and for paper.
+module DocumentDiagram =
+    open FSharp.Graphics.Diagrams
+
+    let arrange : Flow.Arrange =
+        fun across sizes links ->
+            let boxes = sizes |> Array.mapi (fun i (struct (w, h)) -> { Id = i; W = float32 w; H = float32 h })
+            let spacing = { Layer = 36.0f; Box = 18.0f; Margin = 2.0f }
+            let layout = Layered.layout (if across then LeftRight else TopDown) spacing boxes [| for struct (a, b) in links -> { From = a; To = b } |]
+            let at = Array.zeroCreate<Flow.Point> sizes.Length
+            for placed in layout.Boxes do
+                at.[placed.Id] <- { X = float placed.Rect.X; Y = float placed.Rect.Y }
+            // a link to itself and a second one between the same two boxes have no way of their own
+            let ways = Dictionary<struct (int * int), Flow.Point[]>()
+            for route in layout.Routes do
+                ways.[struct (route.From, route.To)] <- route.Points |> Array.map (fun p -> ({ X = float p.X; Y = float p.Y } : Flow.Point))
+            ValueSome
+                { At = at
+                  Ways =
+                    links
+                    |> Array.map (fun link ->
+                        match ways.TryGetValue link with
+                        | true, way ->
+                            ways.Remove link |> ignore
+                            way
+                        | _ -> [||])
+                  Width = float layout.Size.X
+                  Height = float layout.Size.Y }
+
 /// What colour a piece of a page has; the theme says which when it is drawn.
 [<RequireQualifiedAccess>]
 type Ink =
@@ -48,6 +77,8 @@ type Decoration =
     | Picture of Rect * source: string * line: int * col: int
     /// The outline of a box: its form, where it is and what it is painted with.
     | Figure of Flow.Form * Rect * Flow.Paint
+    /// A link of a diagram: its way, the head at the last point.
+    | Arrow of Vec2[] * Flow.Ink
 
 /// A top-level block as it was set, from its own top and its first source line.
 type private Laid = { Fragments: Fragment[]; Decorations: Decoration[]; Height: float32 }
@@ -83,6 +114,7 @@ type DocumentPage(text: ITextEngine, ?pictures: IPictures) =
     let host : Flow.Host =
         { // a chart is drawn live by the view, not as boxes of the page
           Draw = fun _ _ _ -> ValueNone
+          Arrange = DocumentDiagram.arrange
           Advances = fun face px s -> metrics.Offsets(s, font face, float32 px) |> Array.map float
           Size =
             fun e ->
@@ -110,6 +142,7 @@ type DocumentPage(text: ITextEngine, ?pictures: IPictures) =
         | CheckMark(r, on, line) -> CheckMark(moveRect dy r, on, (if line < 0 then line else line + lines))
         | Picture(r, source, line, col) -> Picture(moveRect dy r, source, (if line < 0 then line else line + lines), col)
         | Figure(form, r, paint) -> Figure(form, moveRect dy r, paint)
+        | Arrow(way, ink) -> Arrow(way |> Array.map (fun p -> Vec2.create p.X (p.Y + dy)), ink)
 
     /// Set one block at the top of the page, its lines relative to its first source line `from`.
     let lay (node: Element) (from: int) (first: bool) : Laid =
@@ -138,6 +171,7 @@ type DocumentPage(text: ITextEngine, ?pictures: IPictures) =
                     { X = float32 r.X; Y = float32 r.Y; H = float32 r.H; Text = Element.str "alt" e; Font = font { Bold = false; Italic = true; Mono = false }; Size = size; Ink = Ink.Muted
                       Strike = false; Underline = false; Link = ""; Line = at.Line; Col = at.Col }
             | Flow.Figure(form, r, paint) -> drawn.Add(Figure(form, rectOf r, paint))
+            | Flow.Arrow(way, ink) -> drawn.Add(Arrow(way |> Array.map (fun p -> Vec2.create (float32 p.X) (float32 p.Y)), ink))
             // paths are what a drawing is made of, and this host draws none
             | Flow.Shape _ -> ()
         // in reading order: blocks do not overlap, so the page is in order when each of them is
