@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+- 2027-01-02: **a navigation item of the `Shell` is a target over its whole row** (44 px): only the mark drawn in it answered, 40 px with 4 px of nothing between two items.
+
 ## [0.2.10-preview] - 2027-01-02
 
 - 2027-01-01: **`FSharp.Gui.Screen`** (new satellite): a screen that a person authors, as data: `Info.Element`s of the kinds `ui.button label heading toggle check slider text progress card divider box icon` drawn by `Screen.view` with the widgets of the toolkit; ids derived from the scope and the node id (`Screen.id`); events named, bound by the program (`Bind`); kinds added to `Screen.standard` by the application. Step 1 of docs/widget-graph.md; first consumer the widget editor, whose frames it equals byte for byte (fsharp-wasm-ide).
