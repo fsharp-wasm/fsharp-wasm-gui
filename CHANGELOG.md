@@ -4,6 +4,7 @@
 
 ## [Unreleased]
 
+- 2027-01-02: **Pictures where people look** (#30): a list card (`Card.Picture`, and `Ink` for its value), a key figure (`Stat.Icon`), the heading of a card (`Panel.titled`) and the lines of what waits (`Notices.viewWith`) take one.
 - 2027-01-02: **`Host.ReducedMotion`** and `ui.State.ReducedMotion` (fsharp-wasm-graphics#29): what a view gives `Tempo.respecting`.
 
 ## [0.2.13-preview] - 2027-01-02

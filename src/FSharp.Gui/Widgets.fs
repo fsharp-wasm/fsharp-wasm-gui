@@ -74,16 +74,22 @@ module Panel =
         Group [ ground ui p (size.X + p.Padding * 2.0f) (size.Y + p.Padding * 2.0f); Scene.translate p.Padding p.Padding inner ]
 
     /// A card of this size with a heading, and below it the content, which is given the room inside.
-    let section (ui: Ui<'m>) (p: Props) (title: string) (w: float32) (h: float32) (content: float32 -> float32 -> Scene) : Scene =
+    let titled (ui: Ui<'m>) (p: Props) (picture: Scene) (title: string) (w: float32) (h: float32) (content: float32 -> float32 -> Scene) : Scene =
         let th = ui.Theme
         let size = th.FontSize + 2.0f
         let top = max 0.0f (p.Padding - 4.0f)
         let below = top + 30.0f
         let inner = max 0.0f (w - 2.0f * p.Padding)
-        let heading = Text(Ui.ellipsis ui size inner title, Ui.textStyle ui size th.Text)
+        let picture, mark = Ui.normalize ui picture
+        let lead = if mark.X > 0.0f then mark.X + 8.0f else 0.0f
+        let heading = Text(Ui.ellipsis ui size (inner - lead) title, Ui.textStyle ui size th.Text)
         Group [ ground ui p w h
-                Scene.translate p.Padding top (Semantic(Semantics.create "" (Role.Heading 2) title, heading))
+                Scene.translate p.Padding (top + (size * 1.2f - mark.Y) * 0.5f) picture
+                Scene.translate (p.Padding + lead) top (Semantic(Semantics.create "" (Role.Heading 2) title, heading))
                 Scene.translate p.Padding below (content inner (max 0.0f (h - below - top))) ]
+
+    /// `titled` without a picture.
+    let section (ui: Ui<'m>) (p: Props) = titled ui p Empty
 
 module Button =
     type Variant = Primary | Secondary | Danger | Ghost

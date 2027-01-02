@@ -80,9 +80,13 @@ module Card =
           Value: string
           Chip: Shell.Chip option
           /// none: the card only shows
-          OnClick: (unit -> unit) option }
+          OnClick: (unit -> unit) option
+          /// at the left: who or what the thing is (`Avatar.view`, an icon); `Scene.Empty` for none
+          Picture: Scene
+          /// the colour of the value; none: that of the text
+          Ink: Color voption }
 
-    let make (title: string) : Props = { Title = title; Detail = ""; Value = ""; Chip = None; OnClick = None }
+    let make (title: string) : Props = { Title = title; Detail = ""; Value = ""; Chip = None; OnClick = None; Picture = Empty; Ink = ValueNone }
 
     let view (ui: Ui<'m>) (id: string) (width: float32) (p: Props) : Scene =
         let th = ui.Theme
@@ -93,19 +97,22 @@ module Card =
         let valueW = if p.Value = "" then 0.0f else Ui.textWidth ui large p.Value
         let rightW = max valueW (match pill with Some(_, w) -> w | None -> 0.0f)
         let arrow = if p.OnClick.IsSome then 16.0f else 0.0f
-        let textW = max 0.0f (width - 2.0f * pad - arrow - (if rightW > 0.0f then rightW + 12.0f else 0.0f))
+        let picture, side = Ui.normalize ui p.Picture
+        let lead = if side.X > 0.0f then side.X + 12.0f else 0.0f
+        let textW = max 0.0f (width - 2.0f * pad - arrow - lead - (if rightW > 0.0f then rightW + 12.0f else 0.0f))
         let leftH = large * 1.2f + (if p.Detail = "" then 0.0f else 6.0f + small * 1.2f)
         let rightH = (if p.Value = "" then 0.0f else large * 1.2f) + (match pill with Some _ -> (if p.Value = "" then 24.0f else 30.0f) | None -> 0.0f)
-        let height = max th.Target (max leftH rightH + 2.0f * pad)
+        let height = max th.Target (max (max leftH rightH) side.Y + 2.0f * pad)
         let edge = width - pad - arrow
         let line (size: float32) (color: Color) (s: string) = Text(Ui.ellipsis ui size textW s, Ui.textStyle ui size color)
         let face =
             Group [
                 rectangle { bounds 0.0f 0.0f width height; radius (th.Radius + 4.0f)
                             fill (if p.OnClick.IsSome && (Ui.isHover ui id || Ui.isPressed ui id) then th.SurfaceRaised else th.Surface); stroke th.Border 1.0f }
-                shift pad ((height - leftH) * 0.5f) (line large th.Text p.Title)
-                (if p.Detail = "" then Empty else shift pad ((height - leftH) * 0.5f + large * 1.2f + 6.0f) (line small th.TextMuted p.Detail))
-                (if p.Value = "" then Empty else shift (edge - valueW) ((height - rightH) * 0.5f) (Text(p.Value, Ui.textStyle ui large th.Text)))
+                shift pad ((height - side.Y) * 0.5f) picture
+                shift (pad + lead) ((height - leftH) * 0.5f) (line large th.Text p.Title)
+                (if p.Detail = "" then Empty else shift (pad + lead) ((height - leftH) * 0.5f + large * 1.2f + 6.0f) (line small th.TextMuted p.Detail))
+                (if p.Value = "" then Empty else shift (edge - valueW) ((height - rightH) * 0.5f) (Text(p.Value, Ui.textStyle ui large (ValueOption.defaultValue th.Text p.Ink))))
                 (match pill with
                  | Some(scene, w) -> shift (edge - w) ((height - rightH) * 0.5f + rightH - 24.0f) scene
                  | None -> Empty)

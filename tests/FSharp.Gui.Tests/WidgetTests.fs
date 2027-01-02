@@ -84,6 +84,24 @@ let drawnTexts (scene: Scene) : string list =
     walk scene
     List.ofSeq found
 
+/// A picture that can be found again.
+let pictureOf (side: float32) : Scene =
+    Semantic(Semantics.create "pic" Role.StaticText "pic", rectangle { bounds 0.0f 0.0f side side; fill Color.White })
+
+/// Where the node `id` of a scene stands.
+let placed (scene: Scene) (id: string) =
+    SemanticTree.collect (Resolve.resolve TextEngine.approximate 10000.0f scene) |> Array.find (fun n -> n.Info.Id = id)
+
+/// The colour the text `wanted` is drawn in.
+let colorOf (wanted: string) (scene: Scene) : Color =
+    let rec find (s: Scene) =
+        match s with
+        | Text(t, style) when t = wanted -> Some style.Color
+        | Group items | Stack(_, items) -> List.tryPick find items
+        | Clip(_, c) | Padding(_, c) | Transform(_, c) | Opacity(_, c) | Reactive(_, c) | Semantic(_, c) | Cursor(_, c) | Animated(_, c) -> find c
+        | _ -> None
+    (find scene).Value
+
 let semanticsTests () =
     reset ()
     let ui = mkUi ()
@@ -986,6 +1004,13 @@ let thumbTests () =
     check "card: as wide as asked, and a thumb's height" (size.X = 358.0f && size.Y >= 48.0f)
     n.Act SemanticAction.Activate
     check "card: Activate is a tap" (List.ofSeq tapped = [ "card" ])
+    let long = "Chipata Traders and Sons"
+    let listed (picture: Scene) (ink: Color voption) = Card.view ui "listed" 300.0f { Card.make long with Value = "K290.00"; Picture = picture; Ink = ink }
+    let pictured = listed (pictureOf 40.0f) (ValueSome Color.White)
+    let at = (placed pictured "pic").Bounds
+    let titled (scene: Scene) = (drawnTexts scene |> List.head).Length
+    check "card: the picture at the left, inside, and the title makes room for it" (at.X = ui.Theme.PadX && at.Y >= 0.0f && at.Y + at.H <= (snd (Ui.normalize ui pictured)).Y && titled pictured < titled (listed Empty ValueNone))
+    check "card: the value in the colour asked for, else in the text's" (colorOf "K290.00" pictured = Color.White && colorOf "K290.00" (listed Empty ValueNone) = ui.Theme.Text)
     check "fit: a short text is left as it is, a long one is cut with a sign that it was" (Ui.ellipsis ui 16.0f 300.0f "Oil" = "Oil" && (let s = Ui.ellipsis ui 16.0f 80.0f "Cooking oil 5 litres" in s.EndsWith "…" && Ui.textWidth ui 16.0f s <= 80.0f))
     let wrapped = Fit.lines ui 16.0f 120.0f "not enough of CEMENT-50 in the Lusaka depot"
     check "lines: broken at spaces, each within the width, nothing lost" (wrapped.Length > 1 && wrapped |> List.forall (fun l -> Ui.textWidth ui 16.0f l <= 120.0f) && String.concat " " wrapped = "not enough of CEMENT-50 in the Lusaka depot")

@@ -44,10 +44,12 @@ module Stat =
           Trend: float32 list
           /// 0 to 1: a bar at the foot
           Meter: float32 voption
-          OnClick: (unit -> unit) option }
+          OnClick: (unit -> unit) option
+          /// at the top right: what the figure is about (a small icon); `Scene.Empty` for none
+          Icon: Scene }
 
     let make (label: string) (value: string) : Props =
-        { Label = label; Value = value; Caption = ""; Tone = Shell.Neutral; Trend = []; Meter = ValueNone; OnClick = None }
+        { Label = label; Value = value; Caption = ""; Tone = Shell.Neutral; Trend = []; Meter = ValueNone; OnClick = None; Icon = Empty }
 
     let height : float32 = 118.0f
 
@@ -71,10 +73,12 @@ module Stat =
         let big = th.FontSize + 14.0f
         let hot = p.OnClick.IsSome && Ui.isHover ui id
         let trendWidth = if p.Trend.Length > 1 then min 84.0f (inner * 0.36f) else 0.0f
+        let icon, mark = Ui.normalize ui p.Icon
         let body =
             Group [
                 rectangle { bounds 0.0f 0.0f width height; radius 14.0f; fill (if hot then th.SurfaceRaised else th.Surface); stroke (if hot then th.Control else th.Border) 1.0f; shadow 0 6 18 (rgba 0 0 0 60) }
-                Scene.translate 16.0f 14.0f (Text(Ui.ellipsis ui small inner p.Label, Ui.textStyle ui small th.TextMuted))
+                Scene.translate 16.0f 14.0f (Text(Ui.ellipsis ui small (inner - (if mark.X > 0.0f then mark.X + 8.0f else 0.0f)) p.Label, Ui.textStyle ui small th.TextMuted))
+                Scene.translate (width - 16.0f - mark.X) 12.0f icon
                 Scene.translate 16.0f 36.0f (Text(Ui.ellipsis ui big (inner - trendWidth - 8.0f) p.Value, Ui.textStyle ui big th.Text))
                 (if trendWidth > 0.0f then Scene.translate (width - 20.0f - trendWidth) 40.0f (spark th.Indicator trendWidth 26.0f p.Trend) else Empty)
                 (if p.Caption = "" then Empty
@@ -177,8 +181,8 @@ module Notices =
 
     let private step = 34.0f
 
-    /// As many lines as the room holds; when there are more, the last line says how many.
-    let view (ui: Ui<'m>) (width: float32) (height: float32) (notices: Notice list) : Scene =
+    /// As many lines as the room holds; when there are more, the last line says how many.  A line starts with the picture that `mark` gives it (16 px), where it is `Scene.Empty` with a dot of its tone.
+    let viewWith (mark: Notice -> Scene) (ui: Ui<'m>) (width: float32) (height: float32) (notices: Notice list) : Scene =
         let th = ui.Theme
         let small = th.FontSize - 2.0f
         let room = max 0 (int (height / step))
@@ -189,7 +193,11 @@ module Notices =
             let noteWidth = Ui.textWidth ui small n.Note
             let face =
                 Group [ rectangle { bounds 0.0f 0.0f width h; radius 7.0f; fill (if Ui.isHover ui n.Id then th.SurfaceRaised else Color.Transparent) }
-                        circle { at 10.0f 16.0f; radius 4.0f; fill (Shell.toneAccent th n.Tone) }
+                        (match mark n with
+                         | Empty -> circle { at 10.0f 16.0f; radius 4.0f; fill (Shell.toneAccent th n.Tone) }
+                         | picture ->
+                            let picture, size = Ui.normalize ui picture
+                            Scene.translate (10.0f - size.X * 0.5f) ((h - size.Y) * 0.5f) picture)
                         Scene.translate 24.0f 8.0f (Text(Ui.ellipsis ui th.FontSize (width - noteWidth - 44.0f) n.Title, Ui.textStyle ui th.FontSize th.Text))
                         Scene.translate (width - noteWidth - 8.0f) 9.0f (Text(n.Note, Ui.textStyle ui small th.TextMuted))
                         Ui.focusRing ui n.Id width h 7.0f ]
@@ -199,4 +207,6 @@ module Notices =
             if shown = count || room = 0 then Empty
             else Scene.translate 24.0f (float32 shown * step + 8.0f) (Text("and " + string (count - shown) + " more", Ui.textStyle ui small th.TextMuted))
         Group((notices |> List.truncate shown |> List.mapi line) @ [ rest ])
+
+    let view (ui: Ui<'m>) = viewWith (fun _ -> Empty) ui
 

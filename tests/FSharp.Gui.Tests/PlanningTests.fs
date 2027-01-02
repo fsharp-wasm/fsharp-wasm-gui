@@ -262,6 +262,20 @@ let private frameParts =
             Expect.equal (has wide frame) (true, false) "beside the page"
             Expect.equal (has wide { frame with Collapsed = true }) (false, true) "collapsed, the pictures of the items"
             Expect.equal (has phone { frame with DrawerOpen = true }) (true, false) "in the drawer"
+        testCase "a figure, the heading of a card and a line of what waits take a picture, and their words make room" <| fun () ->
+            let ui = mkUi ()
+            let picture = pictureOf 16.0f
+            let label = "A label that is much too long for its tile"
+            let tile (icon: Scene) = Stat.view ui "tile" 160.0f { Stat.make label "1" with Icon = icon }
+            let at = (placed (tile picture) "pic").Bounds
+            Expect.isTrue (at.X + at.W <= 160.0f && at.Y >= 0.0f && (drawnTexts (tile picture)).Head.Length < (drawnTexts (tile Empty)).Head.Length) "top right of the tile"
+            let card (icon: Scene) = Panel.titled ui Panel.card icon label 200.0f 100.0f (fun _ _ -> Empty)
+            let heading (scene: Scene) = (SemanticTree.collect (resolved scene) |> Array.find (fun n -> n.Info.Role = Role.Heading 2)).Bounds.X
+            Expect.equal (heading (card picture) - heading (card Empty)) 24.0f "before the heading"
+            Expect.equal (drawnTexts (card Empty)) (drawnTexts (Panel.section ui Panel.card label 200.0f 100.0f (fun _ _ -> Empty))) "`section` is the one without"
+            let notices : Notices.Notice list = [ { Id = "n"; Title = "Task"; Note = "due"; Tone = Shell.Warn; Open = ignore } ]
+            let line = Notices.viewWith (fun _ -> picture) ui 320.0f 100.0f notices
+            Expect.isTrue ((placed line "pic").Bounds.X >= 0.0f && (placed line "pic").Bounds.X + 16.0f <= 24.0f) "where the dot was"
         testCase "notices open what they name, and say how many do not fit" <| fun () ->
             let ui = mkUi ()
             let opened = ref ""
