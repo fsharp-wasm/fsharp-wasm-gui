@@ -15,6 +15,7 @@
     <Compile Include="Memo.fs" />
     <Compile Include="Ui.fs" />
     <Compile Include="Host.fs" />
+    <Compile Include="Area.fs" />
     <Compile Include="Box.fs" />
     <Compile Include="Widgets.fs" />
     <Compile Include="Properties.fs" />

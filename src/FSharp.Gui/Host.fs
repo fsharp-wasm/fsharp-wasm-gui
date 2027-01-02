@@ -99,7 +99,8 @@ type Host<'Model, 'Msg>(text: ITextEngine, program: Program<'Model, 'Msg>, init:
         let theme = program.Theme size model
         let theme = if uiState.Finger = ValueSome true then Theme.touch theme else theme
         let scene () =
-            program.View { Theme = theme; Text = text; State = uiState; Time = time; Lift = program.Lift; Send = this.Dispatch } size model
+            let state = { uiState with Keys = ValueSome(Keyboard.create false) }
+            program.View { Theme = theme; Text = text; State = state; Time = time; Lift = program.Lift; Send = this.Dispatch } size model
         let drawn = scene ()
         // where a key put the focus may be out of sight: the regions around it are moved, and the scene is what they show then
         match uiState.Reveal with

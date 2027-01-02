@@ -4,6 +4,9 @@
 
 ## [Unreleased]
 
+- 2027-01-02: **`Area.view`**: a program drawn inside another, to any depth (#20, first slice).  The child is an ordinary `Program` with its own `root`; its ids are `<area>/<id>`, Tab walks
+  into an area and out of it, every other key and typed text go to the area that has the focus, a press gives it the focus.  The child's `Update` does not see the toolkit's messages.
+  Needs `Semantics.Scopes` of fsharp-wasm-graphics (the release after 0.2.12).  Not in this slice: a drawer or side panel around it, a `claims` of the child for Tab.
 - 2027-01-02: **`EmptyState` wraps what it says** instead of cutting it to one line (at 390 px on every empty page); `Fit` moved to `Ui.fs`, its name and use unchanged (#30, part 1).
 
 - 2027-01-02: **a block with an `embed` is set anew** (`DocumentPage`): it was kept by its source lines, which stay the same when what it shows changes.

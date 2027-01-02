@@ -152,4 +152,70 @@ let private navigation =
         press "Enter"
         Expect.equal (host.Model.Pressed, focused () |> Option.map (fun n -> n.Visible)) ([ "three" ], Some true) "added to the third column, which is in sight"
 
-let suites : Test list = [ testList "Keyboard only" [ tabs; reveal; form; written; navigation ] ]
+/// A program that holds a button, a line of text and, to `depth`, itself.
+type private Nest = { Count: int; Heard: string list; Inner: Nest option }
+
+type private NestMsg =
+    | Count
+    | Heard of string
+    | Below of NestMsg
+    | Toolkit of UiMsg
+
+let rec private nest (depth: int) : Program<Nest, NestMsg> =
+    { Update = update
+      Lift = Toolkit
+      Unlift = (function Toolkit u -> Some u | _ -> None)
+      Focus = fun _ _ -> None
+      Theme = fun _ _ -> Theme.dark
+      Fit = fun _ _ -> None
+      View =
+        fun ui room m ->
+            let button = Button.view ui "b" (Button.make "Count" (fun () -> ui.Send Count))
+            let parts =
+                match m.Inner with
+                | Some inner -> [ button; Scene.translate 10.0f 50.0f (Area.view ui "in" "Inner" Below (nest (depth - 1)) (Vec2.create (room.X - 20.0f) (room.Y - 60.0f)) inner) ]
+                | None -> [ button ]
+            // a page has a ground: keys go to what is at the origin while no pointer is over the canvas
+            let ground = rectangle { bounds 0.0f 0.0f room.X room.Y; fill Color.Transparent }
+            Ui.rootText ui (fun k -> ui.Send(Heard k)) (fun t -> ui.Send(Heard t)) (Group(ground :: parts)) }
+
+and private update (m: Nest) (msg: NestMsg) : Nest =
+    match msg with
+    | Count -> { m with Count = m.Count + 1 }
+    | Heard what -> { m with Heard = m.Heard @ [ what ] }
+    | Below inner -> { m with Inner = m.Inner |> Option.map (fun i -> update i inner) }
+    | Toolkit _ -> m
+
+let private areas =
+    testCase "a program in a program in a program: focus, keys, text and the pointer reach the one they are in" <| fun () ->
+        let rec start depth = { Count = 0; Heard = []; Inner = (if depth = 0 then None else Some(start (depth - 1))) }
+        let host = Host<Nest, NestMsg>(TextEngine.approximate, nest 2, start 2, fun () -> 0.0)
+        let router = Hit.Dispatcher()
+        let scene () = Resolve.resolve TextEngine.approximate 10000.0f (host.Build(0.0f, window))
+        let send (e: InputEvent) = router.Handle(scene (), e) |> ignore
+        let press key = send (KeyDown key)
+        let focused () = defaultArg host.State.Focus "nothing"
+        let levels (m: Nest) =
+            let rec go (m: Nest) = (m.Count, String.concat "" m.Heard) :: (match m.Inner with Some i -> go i | None -> [])
+            go m |> List.map (fun (count, heard) -> string count + heard) |> String.concat " "
+        let order = [ for _ in 1 .. 4 -> press "Tab"; focused () ]
+        Expect.equal (String.concat " " order) "b in/b in/in/b b" "Tab walks into the areas and out again"
+        press "Tab"
+        press "Tab"
+        press "Enter"
+        press "x"
+        send (TextInput "y")
+        Expect.equal (levels host.Model) "0 0 1xy" "the innermost has the focus: its button, its keys, its text"
+        press "Tab"
+        press "z"
+        Expect.equal (levels host.Model) "0z 0 1xy" "out again: the key is the outer program's"
+        let node = SemanticTree.collect (scene ()) |> Array.find (fun n -> n.Info.Id = "in/b")
+        let at = Vec2.create (node.Bounds.X + node.Bounds.W * 0.5f) (node.Bounds.Y + node.Bounds.H * 0.5f)
+        send (PointerDown(at, 0))
+        send (PointerUp(at, 0))
+        press "w"
+        Expect.equal (levels host.Model) "0z 1w 1xy" "a press in the middle one counts there and gives it the keys"
+        let ringed = SemanticTree.collect (scene ()) |> Array.filter (fun n -> n.Info.Focused) |> Array.map (fun n -> n.Info.Id)
+        Expect.equal (String.concat " " ringed) "in/b" "one element has the focus for a screen reader"
+
+let suites : Test list = [ testList "Keyboard only" [ tabs; reveal; form; written; navigation; areas ] ]

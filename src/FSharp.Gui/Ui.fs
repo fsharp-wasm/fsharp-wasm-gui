@@ -6,6 +6,29 @@ open FSharp.Graphics.Core
 open FSharp.Graphics.Scene
 open FSharp.Graphics.SceneDsl
 
+/// What the keys of one program go to: its own root, and the areas it draws (`Area`).  The host makes a new one for every scene.
+type Keyboard =
+    { /// drawn in an area of another program: its `root` hands its keys to that area and is no target of its own
+      Nested: bool
+      mutable Root: (InputEvent -> unit) voption
+      Areas: ResizeArray<struct (string * Keyboard)> }
+
+module Keyboard =
+    let create (nested: bool) : Keyboard = { Nested = nested; Root = ValueNone; Areas = ResizeArray() }
+
+    /// The root of the area that the focus is in, of those that this program draws; `ValueNone` while the focus is the program's own.
+    let focused (focus: string option) (k: Keyboard) : (InputEvent -> unit) voption =
+        match focus with
+        | None -> ValueNone
+        | Some f ->
+            let mutable found = ValueNone
+            let mutable length = 0
+            for struct (id, inner) in k.Areas do
+                if id.Length > length && f.StartsWith(id + "/") then
+                    found <- inner.Root
+                    length <- id.Length
+            found
+
 /// Transient interaction state shared by all widgets. Lives in the application model.
 type UiState =
     { Hover: string option
@@ -17,7 +40,9 @@ type UiState =
       Reveal: string voption
       Shift: bool
       /// what points, where the platform says it (`Host.Finger`): a finger, or a mouse or pen
-      Finger: bool voption }
+      Finger: bool voption
+      /// where the keys of the scene being built go; `ValueNone` outside a host, where areas hear none
+      Keys: Keyboard voption }
 
 [<RequireQualifiedAccess>]
 type UiMsg =
@@ -31,7 +56,7 @@ type UiMsg =
     | Finger of bool
 
 module UiState =
-    let empty = { Hover = None; Pressed = None; Focus = None; Tapped = None; Reveal = ValueNone; Shift = false; Finger = ValueNone }
+    let empty = { Hover = None; Pressed = None; Focus = None; Tapped = None; Reveal = ValueNone; Shift = false; Finger = ValueNone; Keys = ValueNone }
 
     let update (s: UiState) (m: UiMsg) : UiState =
         match m with
@@ -46,6 +71,21 @@ module UiState =
         | UiMsg.Shift v    -> { s with Shift = v }
         | UiMsg.Finger v   -> { s with Finger = ValueSome v }
 
+    /// The state as a program in the area `id` sees it: the ids that are under the area's, without it.
+    let within (id: string) (keys: Keyboard) (s: UiState) : UiState =
+        let prefix = id + "/"
+        let own (at: string option) =
+            match at with
+            | Some f when f.StartsWith prefix -> Some(f.Substring prefix.Length)
+            | _ -> None
+        { s with
+            Hover = own s.Hover
+            Pressed = own s.Pressed
+            Focus = own s.Focus
+            Tapped = own s.Tapped
+            Reveal = (match s.Reveal with ValueSome f when f.StartsWith prefix -> ValueSome(f.Substring prefix.Length) | _ -> ValueNone)
+            Keys = ValueSome keys }
+
     /// Tab / Shift+Tab over an explicit focus order.
     let cycleFocus (order: string list) (backwards: bool) (s: UiState) : UiState =
         match order with
@@ -58,6 +98,16 @@ module UiState =
                 | Some i -> arr.[((if backwards then i - 1 else i + 1) % n + n) % n]
                 | None -> if backwards then arr.[n - 1] else arr.[0]
             { s with Focus = Some next }
+
+module UiMsg =
+    /// A message of a program in the area `id` as the host's: its ids are under the area's.
+    let under (id: string) (m: UiMsg) : UiMsg =
+        match m with
+        | UiMsg.Hover e -> UiMsg.Hover(id + "/" + e)
+        | UiMsg.Unhover e -> UiMsg.Unhover(id + "/" + e)
+        | UiMsg.Press e -> UiMsg.Press(id + "/" + e)
+        | UiMsg.Focus e -> UiMsg.Focus(id + "/" + e)
+        | other -> other
 
 /// Everything a widget needs to draw and to talk back to the application.
 /// `Lift` wraps widget-level messages into the app's message type, `Send` dispatches.
@@ -242,19 +292,37 @@ module Ui =
     ///
     /// `claims` names the keys the application takes itself now, before the toolkit (a code editor that has the focus takes Tab to indent).
     let rootClaiming (claims: string -> bool) (ui: Ui<'m>) (onKey: string -> unit) (onText: string -> unit) (content: Scene) : Scene =
-        Reactive(
-            (fun e ->
-                match e with
-                | KeyDown ("ShiftLeft" | "ShiftRight" | "Shift") -> emit ui (UiMsg.Shift true); true
-                | KeyUp ("ShiftLeft" | "ShiftRight" | "Shift") -> emit ui (UiMsg.Shift false); true
-                | KeyDown k ->
-                    let k' = keyName k
-                    if claims k' || not (handleKey ui content k') then onKey k'
-                    true
-                | TextInput t -> onText t; true
-                | PointerDown _ -> emit ui UiMsg.Blur; false
-                | _ -> false),
-            content)
+        // the area that has the focus, of those in `content`: its keys and its text are its own
+        let area () =
+            match ui.State.Keys with
+            | ValueSome k -> Keyboard.focused ui.State.Focus k
+            | ValueNone -> ValueNone
+        let hear (e: InputEvent) : bool =
+            match e with
+            | KeyDown ("ShiftLeft" | "ShiftRight" | "Shift") -> emit ui (UiMsg.Shift true); true
+            | KeyUp ("ShiftLeft" | "ShiftRight" | "Shift") -> emit ui (UiMsg.Shift false); true
+            | KeyDown k ->
+                let k' = keyName k
+                if claims k' then onKey k'
+                else
+                    match area () with
+                    // Tab walks the whole focus order, into an area and out of it; every other key is the area's
+                    | ValueSome inner when k' <> "Tab" -> inner e
+                    | _ -> if not (handleKey ui content k') then onKey k'
+                true
+            | TextInput t ->
+                match area () with
+                | ValueSome inner -> inner e
+                | ValueNone -> onText t
+                true
+            | PointerDown _ -> emit ui UiMsg.Blur; false
+            | _ -> false
+        match ui.State.Keys with
+        // in an area: the program around hands the keys down, and the pointer is not what says whose they are
+        | ValueSome k when k.Nested ->
+            k.Root <- ValueSome(fun e -> hear e |> ignore)
+            content
+        | _ -> Reactive(hear, content)
 
     let rootText (ui: Ui<'m>) (onKey: string -> unit) (onText: string -> unit) (content: Scene) : Scene = rootClaiming (fun _ -> false) ui onKey onText content
 
