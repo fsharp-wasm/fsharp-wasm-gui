@@ -918,6 +918,22 @@ let treeTests () =
     entered.Value <- ""
     check "drill: the keys of a browser: ArrowRight enters, ArrowLeft leaves, the app hears neither" (dkey "d/a1" "ArrowRight" [ "p1" ] = "" && entered.Value = "a1" && (let l = left.Value in dkey "d/a1" "ArrowLeft" [ "p1" ] = "" && left.Value = l + 1))
 
+    // breadcrumbs: the same list under the path as buttons, each a way out; and the search
+    let jumped = ref [ "-" ]
+    let crumbView (path: string list) (width: float32) =
+        Tree.view ui "c" "Projects" { Tree.make roots "" (fun _ -> false) ignore ignore with Mode = Tree.Crumbs; Path = path; Width = width; OnEnter = (fun id -> entered.Value <- id); OnJump = (fun p -> jumped.Value <- p) }
+    let cn = nodes (crumbView [ "p1"; "a1" ] 400.0f)
+    check "crumbs: the rows are the children of the node, the crumbs are buttons for the levels above and the last is no button" ((cn |> Array.filter (fun n -> n.Role = Role.TreeItem) |> Array.map (fun n -> n.Name)) = [| "Pump 1"; "Valve 2" |] && (cn |> Array.filter (fun n -> n.Role = Role.Button) |> Array.map (fun n -> n.Name)) = [| "Go to Projects"; "Go to Plant" |] && cn |> Array.exists (fun n -> n.Role = Role.StaticText && n.Name = "Assets"))
+    check "crumbs: at the top there is no crumb row" (nodes (crumbView [] 400.0f) |> Array.filter (fun n -> n.Role = Role.Button) |> Array.isEmpty)
+    (find "c/crumb/1" (crumbView [ "p1"; "a1" ] 400.0f)).Act SemanticAction.Activate
+    check "crumbs: a crumb leaves to its level (the ids above it)" (jumped.Value = [ "p1" ])
+    (find "c/crumb/0" (crumbView [ "p1"; "a1" ] 400.0f)).Act SemanticAction.Activate
+    check "crumbs: the first is the top" (jumped.Value = [])
+    check "crumbs: when they do not fit the oldest are one button that leaves one level above the first shown" (let narrow = nodes (crumbView [ "p1"; "a1" ] 20.0f) in (narrow |> Array.filter (fun n -> n.Role = Role.Button) |> Array.map (fun n -> n.Name)).[0] = "Earlier levels")
+    check "search: nodes whose label holds the text, with where they are; nothing for an empty text" ((Tree.search roots "pu" |> List.map (fun n -> n.Id, n.Detail)) = [ "a1x", "Plant › Assets" ] && (Tree.search roots " ").IsEmpty && (Tree.search roots "A" |> List.map (fun n -> n.Id)) = [ "p1"; "a1"; "a1y"; "d1"; "p2" ])
+    let fv = nodes (Tree.view ui "f" "Projects" { Tree.make roots "" (fun _ -> false) (fun id -> selected.Value <- id) ignore with Mode = Tree.Find; Query = "va" })
+    check "search: the matches are rows of the list, with the keys of the tree" ((fv |> Array.filter (fun n -> n.Role = Role.TreeItem) |> Array.map (fun n -> n.Name)) = [| "Valve 2" |])
+
 // ── 7f. what a thumb works ─────────────────────────────────────────────────
 let thumbTests () =
     reset ()

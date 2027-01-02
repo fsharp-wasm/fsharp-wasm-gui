@@ -10,13 +10,16 @@ open FSharp.Graphics.SceneDsl
 /// are the application's (a model it already has), and what the user does comes back as `OnSelect` and `OnToggle`.  The keyboard is the one of the ARIA tree pattern: Up and Down
 /// walk the visible rows, Right opens a node or steps into it, Left closes it or steps out to its parent, Home and End go to the ends, Enter and Space select.
 /// One model, several faces (`Mode`, docs/navigation.md of the core): the same nodes are an **outline** (the tree above) or a **drill-down** (only the children of the node that the path leads to,
-/// a header that is the way back); the host chooses by the room (`modeFor`) and the person may override it.  The keys mean the same in both.
+/// a header that is the way back), **breadcrumbs** (the same list, the path above it as a row of ways out), or a **search** (the nodes whose label holds a text, each with its path); the host chooses by the room (`modeFor`) and the person may override it.  The keys mean the same in both.
 module Tree =
 
     /// The face of the model.  `Outline`: indented rows with disclosure marks.  `Drill`: the children of the node the `Path` leads to, each one a way in, and a header that leaves.
+    /// `Crumbs`: the same children under the path written as buttons, each a way out to that level.  `Find`: the nodes whose label holds `Query`, with where they are as the detail.
     type Mode =
         | Outline
         | Drill
+        | Crumbs
+        | Find
 
     /// What the tree shows of a node.  The application maps its own data into these (a project, an asset, a folder); `Detail` is the muted text at the right (a count, a size, a kind).
     type Node =
@@ -82,12 +85,16 @@ module Tree =
           /// Drill: a node with children was entered (a tap, Right, Enter)
           OnEnter: string -> unit
           /// Drill: the header was pressed (Left, Escape of the host): one step out
-          OnLeave: unit -> unit }
+          OnLeave: unit -> unit
+          /// Crumbs: a level of the path was chosen (its ids from a root, [] for the top)
+          OnJump: string list -> unit
+          /// Find: the text to look for (the field that the person types in is the host's)
+          Query: string }
 
     let make (roots: Node list) (selected: string) (isOpen: string -> bool) (onSelect: string -> unit) (onToggle: string -> unit) : Props =
         { Roots = roots; Selected = selected; Open = isOpen; First = 0; Count = 0; Width = 0.0f
           Icon = (fun _ _ -> Empty); OnSelect = onSelect; OnToggle = onToggle
-          Mode = Outline; Path = []; OnEnter = ignore; OnLeave = ignore }
+          Mode = Outline; Path = []; OnEnter = ignore; OnLeave = ignore; OnJump = ignore; Query = "" }
 
     /// The face to start with for a room `width` pixels wide: a phone (under 560) drills, anything wider has the outline.  The person's own choice overrides it, and is the host's to keep.
     let modeFor (width: float32) : Mode = if width < 560.0f then Drill else Outline
@@ -102,6 +109,17 @@ module Tree =
                 | Some n -> go n.Children (Some n) more
                 | None -> shown, here, false
         go roots None path
+
+    /// The nodes whose label holds `query` (case does not matter), depth first, each as a leaf whose detail is where it is ("Plant › Assets"); nothing for an empty query.
+    let search (roots: Node list) (query: string) : Node list =
+        if query.Trim() = "" then []
+        else
+            let q = query.Trim().ToLowerInvariant()
+            let rec walk (above: string list) (nodes: Node list) : Node list =
+                nodes |> List.collect (fun n ->
+                    let here = if n.Label.ToLowerInvariant().Contains q then [ { n with Children = []; Detail = String.concat " › " (List.rev above) } ] else []
+                    here @ walk (n.Label :: above) n.Children)
+            walk [] roots
 
     let private indent = 16.0f
     let private slot = 16.0f
@@ -185,7 +203,7 @@ module Tree =
 
     /// The face of a drill-down: a header that names where one is and leaves (when one is not at the top), then the nodes that can be entered there.  A node with children is a way in (a tap, Right or Enter enter it),
     /// a leaf is chosen.  The keys are the tree's: Up, Down, Home and End walk the rows, Right enters, Left leaves.
-    let private drill (ui: Ui<'m>) (id: string) (name: string) (p: Props) : Scene =
+    let private drill (crumbs: bool) (ui: Ui<'m>) (id: string) (name: string) (p: Props) : Scene =
         let th = ui.Theme
         let h = rowHeight ui
         let shown, here, _ = resolve p.Roots p.Path
@@ -244,8 +262,43 @@ module Tree =
                 (Ui.semantic ui rid Role.TreeItem n.Label
                     (fun s -> { s with Selected = selected; Level = depth + 1; Expanded = ValueNone; Focusable = (i = tabbable) })
                     (act i) (Ui.interactive ui rid press face))
+        // the path as buttons: the name of the tree, then each node; the last is where one is and is no button.  When they do not fit the oldest are left out for "…".
+        let crumbRow : Scene =
+            let rec along (shown: Node list) (ids: string list) : Node list =
+                match ids with
+                | nid :: more -> (match List.tryFind (fun (n: Node) -> n.Id = nid) shown with Some n -> n :: along n.Children more | None -> [])
+                | [] -> []
+            let labels = name :: (along p.Roots p.Path |> List.map (fun n -> n.Label))
+            let levels = labels |> List.mapi (fun i l -> i, l)
+            let wide (l: string) = Ui.textWidth ui th.FontSize l + 16.0f
+            let fits (from: int) = (levels |> List.filter (fun (i, _) -> i >= from) |> List.sumBy (fun (_, l) -> wide l + slot)) + (if from > 0 then wide "…" else 0.0f)
+            let start = levels |> List.map fst |> List.tryFind (fun i -> fits i <= (if p.Width > 0.0f then p.Width else width)) |> Option.defaultValue (List.length levels - 1)
+            let mutable x = 0.0f
+            Group [
+                if start > 0 then
+                    let nid = id + "/crumb/more"
+                    yield Ui.semantic ui nid Role.Button "Earlier levels" (fun s -> s) (fun a -> match a with SemanticAction.Activate -> p.OnJump (List.truncate (start - 1) p.Path) | _ -> ())
+                            (Ui.interactive ui nid (fun () -> p.OnJump (List.truncate (start - 1) p.Path)) (Group [ Text("…", Ui.textStyle ui th.FontSize th.TextMuted) |> shift 8.0f ty; Ui.focusRing ui nid (wide "…") h 4.0f ]))
+                    x <- wide "…"
+                for (i, l) in levels do
+                    if i >= start then
+                        let last = (i = List.length levels - 1)
+                        let cid = id + "/crumb/" + string i
+                        let w = wide l
+                        let face = Group [ rectangle { bounds 0.0f 0.0f w h; radius 4.0f; fill (if Ui.isHover ui cid && not last then th.SurfaceRaised else Color.Transparent) }
+                                           shift 8.0f ty (Text(l, Ui.textStyle ui th.FontSize (if last then th.Text else th.TextMuted)))
+                                           Ui.focusRing ui cid w h 4.0f ]
+                        let jump () = p.OnJump (List.truncate i p.Path)
+                        yield shift x 0.0f (if last then Ui.semantic ui cid Role.StaticText l (fun s -> s) ignore face
+                                            else Ui.semantic ui cid Role.Button ("Go to " + l) (fun s -> s) (fun a -> match a with SemanticAction.Activate -> jump () | _ -> ()) (Ui.interactive ui cid jump face))
+                        x <- x + w
+                        if not last then
+                            yield shift x ((h - slot) * 0.5f) (step th.TextMuted true)
+                            x <- x + slot
+            ]
         let back =
             match here with
+            | _ when crumbs -> if here.IsSome then crumbRow else Empty
             | None -> Empty
             | Some n ->
                 let bid = id + "/back"
@@ -265,4 +318,6 @@ module Tree =
     let view (ui: Ui<'m>) (id: string) (name: string) (p: Props) : Scene =
         match p.Mode with
         | Outline -> outline ui id name p
-        | Drill -> drill ui id name p
+        | Drill -> drill false ui id name p
+        | Crumbs -> drill true ui id name p
+        | Find -> outline ui id name { p with Roots = search p.Roots p.Query; Mode = Outline }
