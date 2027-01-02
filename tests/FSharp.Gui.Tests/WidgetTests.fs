@@ -1230,10 +1230,23 @@ let chartTests () =
             let plan = Plot.plan view (Plot.create |> Plot.title "Costs")
             { plan with Pick = Nearest; Target = { plan.Target with Marks = [| tile |] } })
     let chosen = ResizeArray<string>()
-    let shown selected = Chart.figureWith dark [] selected None ignore ignore (fun names -> chosen.AddRange names) figure 400.0f 240.0f
+    let shown selected = Chart.figureWith ui dark [] selected None ignore ignore (fun names -> chosen.AddRange names) figure 400.0f 240.0f
     d.Handle(shown [], PointerDown(Vec2.create 60.0f 40.0f, 0)) |> ignore
     d.Handle(shown [], PointerDown(Vec2.create 300.0f 200.0f, 0)) |> ignore
     check "charts: a press on a mark of a figure tells its names, a press beside it nothing" (List.ofSeq chosen = [ "Rent" ])
+    // the page's text engine measures the labels: in a face three times as wide, the names of the months no longer stand level
+    let months = Plot.create |> Plot.categories [ "January"; "February"; "March"; "April" ] |> Plot.bars "Pro" [ 4.0; 6.0; 5.0; 7.0 ]
+    let wide =
+        { new ITextEngine with
+            member _.Layout(text, style, _) = { Glyphs = [||]; Width = float32 text.Length * style.SizePx * 1.8f; Height = style.SizePx * style.LineHeight } }
+    let rec turned (s: Scene) : int =
+        match s with
+        | Transform(m, Transform(_, Clip(_, Scene.Text _))) when m.M12 <> 0.0f -> 1
+        | Group cs -> cs |> List.sumBy turned
+        | Transform(_, c) | Clip(_, c) | Semantic(_, c) | Reactive(_, c) | Cursor(_, c) -> turned c
+        | _ -> 0
+    let shownIn (ui: Ui<UiMsg>) = turned (Chart.view ui [] None ignore ignore months 400.0f 240.0f)
+    check "charts: the labels are measured by the text engine of the page" (shownIn ui = 0 && shownIn { ui with Text = wide } = 4)
 
 let propertiesTests () =
     let ui = mkUi ()
