@@ -9,7 +9,14 @@ open FSharp.Graphics.SceneDsl
 /// A tree: projects with their sub-projects, folders with their files, a document outline.  The widget owns nothing: the nodes, which of them are open and which one is selected
 /// are the application's (a model it already has), and what the user does comes back as `OnSelect` and `OnToggle`.  The keyboard is the one of the ARIA tree pattern: Up and Down
 /// walk the visible rows, Right opens a node or steps into it, Left closes it or steps out to its parent, Home and End go to the ends, Enter and Space select.
+/// One model, several faces (`Mode`, docs/navigation.md of the core): the same nodes are an **outline** (the tree above) or a **drill-down** (only the children of the node that the path leads to,
+/// a header that is the way back); the host chooses by the room (`modeFor`) and the person may override it.  The keys mean the same in both.
 module Tree =
+
+    /// The face of the model.  `Outline`: indented rows with disclosure marks.  `Drill`: the children of the node the `Path` leads to, each one a way in, and a header that leaves.
+    type Mode =
+        | Outline
+        | Drill
 
     /// What the tree shows of a node.  The application maps its own data into these (a project, an asset, a folder); `Detail` is the muted text at the right (a count, a size, a kind).
     type Node =
@@ -68,11 +75,33 @@ module Tree =
           /// the picture before a label (16 x 16, in the colour it is asked for), `Empty` for none
           Icon: Node -> Color -> Scene
           OnSelect: string -> unit
-          OnToggle: string -> unit }
+          OnToggle: string -> unit
+          Mode: Mode
+          /// Drill: the ids from a root to the node whose children are shown ([] shows the roots); a path that is broken shows the nearest node that exists
+          Path: string list
+          /// Drill: a node with children was entered (a tap, Right, Enter)
+          OnEnter: string -> unit
+          /// Drill: the header was pressed (Left, Escape of the host): one step out
+          OnLeave: unit -> unit }
 
     let make (roots: Node list) (selected: string) (isOpen: string -> bool) (onSelect: string -> unit) (onToggle: string -> unit) : Props =
         { Roots = roots; Selected = selected; Open = isOpen; First = 0; Count = 0; Width = 0.0f
-          Icon = (fun _ _ -> Empty); OnSelect = onSelect; OnToggle = onToggle }
+          Icon = (fun _ _ -> Empty); OnSelect = onSelect; OnToggle = onToggle
+          Mode = Outline; Path = []; OnEnter = ignore; OnLeave = ignore }
+
+    /// The face to start with for a room `width` pixels wide: a phone (under 560) drills, anything wider has the outline.  The person's own choice overrides it, and is the host's to keep.
+    let modeFor (width: float32) : Mode = if width < 560.0f then Drill else Outline
+
+    /// Where a path leads: the nodes that are shown there and the node itself (None at the top).  A step that is gone stops the walk: the result is the nearest node that exists, and `valid` says whether the whole path held.
+    let resolve (roots: Node list) (path: string list) : Node list * Node option * bool =
+        let rec go (shown: Node list) (here: Node option) (rest: string list) =
+            match rest with
+            | [] -> shown, here, true
+            | id :: more ->
+                match shown |> List.tryFind (fun n -> n.Id = id) with
+                | Some n -> go n.Children (Some n) more
+                | None -> shown, here, false
+        go roots None path
 
     let private indent = 16.0f
     let private slot = 16.0f
@@ -101,7 +130,7 @@ module Tree =
         | _ -> ()
 
     /// The tree, named `name`.  Only the rows of the window are in the scene; the arrows walk all the visible rows, so a window that has to follow the focus is moved with `reveal`.
-    let view (ui: Ui<'m>) (id: string) (name: string) (p: Props) : Scene =
+    let private outline (ui: Ui<'m>) (id: string) (name: string) (p: Props) : Scene =
         let th = ui.Theme
         let h = rowHeight ui
         let rs = rows p.Open p.Roots
@@ -152,3 +181,88 @@ module Tree =
                                                     (fun a -> match a with SemanticAction.Activate -> p.OnToggle n.Id | _ -> ()) (Ui.interactive ui mid (fun () -> p.OnToggle n.Id) hit))
             shift 0.0f (float32 (i - first) * h) (Group [ row; mark ])
         Semantic(Semantics.create id Role.Tree name, Group [ for i in first .. last - 1 -> rowScene i ])
+
+
+    /// The face of a drill-down: a header that names where one is and leaves (when one is not at the top), then the nodes that can be entered there.  A node with children is a way in (a tap, Right or Enter enter it),
+    /// a leaf is chosen.  The keys are the tree's: Up, Down, Home and End walk the rows, Right enters, Left leaves.
+    let private drill (ui: Ui<'m>) (id: string) (name: string) (p: Props) : Scene =
+        let th = ui.Theme
+        let h = rowHeight ui
+        let shown, here, _ = resolve p.Roots p.Path
+        let rs = rows (fun _ -> false) shown
+        let header = if here.IsSome then h else 0.0f
+        let first = if rs.Length = 0 then 0 else max 0 (min p.First (rs.Length - 1))
+        let last = if p.Count <= 0 then rs.Length else min rs.Length (first + p.Count)
+        let depth = match here with Some _ -> List.length p.Path | None -> 0
+        let focused = rs |> Array.tryFindIndex (fun r -> Ui.isFocused ui (id + "/" + r.Node.Id))
+        let tabbable =
+            match focused with
+            | Some i -> i
+            | None -> (match Array.tryFindIndex (fun (r: Row) -> r.Node.Id = p.Selected) rs with Some i when i >= first && i < last -> i | _ -> first)
+        let width =
+            let widest = [ first .. last - 1 ] |> List.fold (fun w i -> let r = rs.[i] in Scalar.max' w (8.0f + slot + 4.0f + slot + 6.0f + Ui.textWidth ui th.FontSize r.Node.Label + (if r.Node.Detail = "" then 0.0f else 16.0f + Ui.textWidth ui th.FontSize r.Node.Detail) + slot + 8.0f)) 0.0f
+            Scalar.max' p.Width widest
+        let ty = (h - th.FontSize * 1.2f) * 0.5f
+        let step (c: Color) (toRight: bool) : Scene =
+            let line (a: float32, b: float32) (d: float32, e: float32) = Shape(Path(LineSdf(Vec2.create a b, Vec2.create d e, 1.6f), Solid c, None, None))
+            if toRight then Group [ line (6.0f, 4.0f) (10.0f, 8.0f); line (10.0f, 8.0f) (6.0f, 12.0f) ]
+            else Group [ line (10.0f, 4.0f) (6.0f, 8.0f); line (6.0f, 8.0f) (10.0f, 12.0f) ]
+        let act (i: int) (a: SemanticAction) : unit =
+            let go (j: int) = if j >= 0 && j < rs.Length then Ui.focusOn ui (id + "/" + rs.[j].Node.Id)
+            let r = rs.[i]
+            match a with
+            | SemanticAction.Activate -> if r.HasChildren then p.OnEnter r.Node.Id else p.OnSelect r.Node.Id
+            | SemanticAction.Increment -> go (i + 1)
+            | SemanticAction.Decrement -> go (i - 1)
+            | SemanticAction.First -> go 0
+            | SemanticAction.Last -> go (rs.Length - 1)
+            | SemanticAction.Expand -> if r.HasChildren then p.OnEnter r.Node.Id
+            | SemanticAction.Collapse -> if here.IsSome then p.OnLeave ()
+            | _ -> ()
+        let rowScene (i: int) : Scene =
+            let r = rs.[i]
+            let n = r.Node
+            let rid = id + "/" + n.Id
+            let selected = (n.Id = p.Selected)
+            let hot = Ui.isHover ui rid
+            let ink = if selected then th.OnAccent else th.Text
+            let quiet = if selected then th.OnAccent else th.TextMuted
+            let icon = p.Icon n ink
+            let labelX = 8.0f + (match icon with Empty -> 0.0f | _ -> slot + 6.0f)
+            let face =
+                Group [
+                    rectangle { bounds 0.0f 0.0f width h; radius 4.0f; fill (if selected then th.Accent elif hot then th.SurfaceRaised else Color.Transparent) }
+                    (match icon with Empty -> Empty | _ -> shift 8.0f ((h - slot) * 0.5f) icon)
+                    shift labelX ty (Text(n.Label, Ui.textStyle ui th.FontSize ink))
+                    (if n.Detail = "" then Empty
+                     else shift (width - 8.0f - slot - 4.0f - Ui.textWidth ui th.FontSize n.Detail) ty (Text(n.Detail, Ui.textStyle ui th.FontSize quiet)))
+                    (if r.HasChildren then shift (width - 8.0f - slot) ((h - slot) * 0.5f) (step quiet true) else Empty)
+                    Ui.focusRing ui rid width h 4.0f
+                ]
+            let press () = if r.HasChildren then p.OnEnter n.Id else p.OnSelect n.Id
+            shift 0.0f (header + float32 (i - first) * h)
+                (Ui.semantic ui rid Role.TreeItem n.Label
+                    (fun s -> { s with Selected = selected; Level = depth + 1; Expanded = ValueNone; Focusable = (i = tabbable) })
+                    (act i) (Ui.interactive ui rid press face))
+        let back =
+            match here with
+            | None -> Empty
+            | Some n ->
+                let bid = id + "/back"
+                let hot = Ui.isHover ui bid
+                let face =
+                    Group [
+                        rectangle { bounds 0.0f 0.0f (Scalar.max' width 0.0f) h; radius 4.0f; fill (if hot then th.SurfaceRaised else Color.Transparent) }
+                        shift 4.0f ((h - slot) * 0.5f) (step th.Text false)
+                        shift (4.0f + slot + 4.0f) ty (Text(n.Label, Ui.textStyle ui th.FontSize th.Text))
+                        Ui.focusRing ui bid width h 4.0f
+                    ]
+                Ui.semantic ui bid Role.Button ("Back from " + n.Label) (fun s -> s) (fun a -> match a with SemanticAction.Activate -> p.OnLeave () | _ -> ())
+                    (Ui.interactive ui bid p.OnLeave face)
+        Semantic(Semantics.create id Role.Tree name, Group [ yield back; for i in first .. last - 1 -> rowScene i ])
+
+    /// The tree, named `name`, in the face that `p.Mode` says.  In the outline only the rows of the window are in the scene; the arrows walk all the visible rows, so a window that has to follow the focus is moved with `reveal`.
+    let view (ui: Ui<'m>) (id: string) (name: string) (p: Props) : Scene =
+        match p.Mode with
+        | Outline -> outline ui id name p
+        | Drill -> drill ui id name p

@@ -869,6 +869,55 @@ let treeTests () =
     check "tree: End and Home go to the ends" (key "t/p1" "End" [ "p1" ] = "" && state.Focus = Some "t/p2" && key "t/d1" "Home" [ "p1" ] = "" && state.Focus = Some "t/p1")
     check "tree: Enter and Space select the focused node" (key "t/d1" "Enter" [ "p1" ] = "" && selected.Value = "d1" && (selected.Value <- ""; key "t/a1" " " [ "p1" ] = "" && selected.Value = "a1"))
 
+    // the same model as a drill-down: only the children of the node the path leads to, and a header that leaves
+    reset ()
+    let entered = ref ""
+    let left = ref 0
+    let drillView (path: string list) (sel: string) =
+        Tree.view ui "d" "Projects" { Tree.make roots sel (fun _ -> false) (fun id -> selected.Value <- id) ignore with Mode = Tree.Drill; Path = path; OnEnter = (fun id -> entered.Value <- id); OnLeave = (fun () -> left.Value <- left.Value + 1) }
+    let shown, here, whole = Tree.resolve roots [ "p1"; "a1" ]
+    check "drill: a path leads to the children of its last node" (shown |> List.map (fun n -> n.Id) = [ "a1x"; "a1y" ] && here = Some (List.head (List.head roots).Children) && whole)
+    let shown2, here2, whole2 = Tree.resolve roots [ "p1"; "zz"; "a1x" ]
+    check "drill: a path that broke shows the nearest node that exists, and says so" (shown2 |> List.map (fun n -> n.Id) = [ "a1"; "d1" ] && (here2 |> Option.map (fun n -> n.Id)) = Some "p1" && not whole2)
+    check "drill: the top shows the roots" (let s, h, w = Tree.resolve roots [] in s.Length = 2 && h.IsNone && w)
+    check "drill: a phone drills, a wide window has the outline" (Tree.modeFor 390.0f = Tree.Drill && Tree.modeFor 1400.0f = Tree.Outline && Tree.modeFor 560.0f = Tree.Outline)
+    let top = nodes (drillView [] "")
+    check "drill: at the top there is no way back, and the roots are the rows" (top |> Array.filter (fun n -> n.Role = Role.Button) |> Array.isEmpty && (top |> Array.filter (fun n -> n.Role = Role.TreeItem) |> Array.map (fun n -> n.Name)) = [| "Plant"; "Archive" |])
+    let deep = nodes (drillView [ "p1" ] "")
+    check "drill: inside a node the header is a button that names where one is, and the rows are its children at level 2" ((deep |> Array.filter (fun n -> n.Role = Role.Button) |> Array.map (fun n -> n.Name)) = [| "Back from Plant" |] && (deep |> Array.filter (fun n -> n.Role = Role.TreeItem) |> Array.map (fun n -> n.Name, n.Level)) = [| "Assets", 2; "Drawings", 2 |])
+    let dact (id: string) (a: SemanticAction) (path: string list) = (find ("d/" + id) (drillView path "")).Act a
+    selected.Value <- ""
+    dact "p1" SemanticAction.Activate []
+    check "drill: a node with children is entered by Activate and is not selected" (entered.Value = "p1" && selected.Value = "")
+    dact "p2" SemanticAction.Activate []
+    check "drill: a leaf is selected by Activate" (selected.Value = "p2")
+    entered.Value <- ""
+    dact "p2" SemanticAction.Expand []
+    check "drill: Right on a leaf does nothing" (entered.Value = "")
+    dact "a1" SemanticAction.Expand [ "p1" ]
+    check "drill: Right enters a node with children" (entered.Value = "a1")
+    dact "a1" SemanticAction.Collapse [ "p1" ]
+    check "drill: Left leaves" (left.Value = 1)
+    dact "p1" SemanticAction.Collapse []
+    check "drill: Left at the top goes nowhere" (left.Value = 1)
+    (find "d/back" (drillView [ "p1" ] "")).Act SemanticAction.Activate
+    check "drill: the header leaves" (left.Value = 2)
+    dact "a1" SemanticAction.Increment [ "p1" ]
+    check "drill: Down walks the rows of this node" (focus () = Some "d/d1")
+    dact "a1" SemanticAction.Last [ "p1" ]
+    check "drill: End goes to the last row of this node" (focus () = Some "d/d1")
+    dact "d1" SemanticAction.First [ "p1" ]
+    check "drill: Home goes to the first row of this node" (focus () = Some "d/a1")
+    check "drill: a row is as high as a target a finger can hit" (Tree.rowHeight ui >= Ui.MinTarget)
+    let dkey (focused: string) (k: string) (path: string list) =
+        let ui2 = { mkUi () with State = { UiState.empty with Focus = Some focused } }
+        let view2 = Tree.view ui2 "d" "Projects" { Tree.make roots "" (fun _ -> false) ignore ignore with Mode = Tree.Drill; Path = path; OnEnter = (fun id -> entered.Value <- id); OnLeave = (fun () -> left.Value <- left.Value + 1) }
+        let delivered = ref ""
+        (match Ui.root ui2 (fun k -> delivered.Value <- k) view2 with Reactive(h, _) -> h (KeyDown k) |> ignore | _ -> ())
+        delivered.Value
+    entered.Value <- ""
+    check "drill: the keys of a browser: ArrowRight enters, ArrowLeft leaves, the app hears neither" (dkey "d/a1" "ArrowRight" [ "p1" ] = "" && entered.Value = "a1" && (let l = left.Value in dkey "d/a1" "ArrowLeft" [ "p1" ] = "" && left.Value = l + 1))
+
 // ── 7f. what a thumb works ─────────────────────────────────────────────────
 let thumbTests () =
     reset ()
