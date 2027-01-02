@@ -4,6 +4,7 @@ module FSharp.Gui.Tests.PlanningTests
 open FSharp.Math
 open FSharp.Graphics.Core
 open FSharp.Graphics.Scene
+open FSharp.Graphics.SceneDsl
 open FSharp.Gui
 open FSharp.Wasm.Data
 open FSharp.Wasm.Edit
@@ -108,6 +109,25 @@ let private timeline =
 
 let private fields =
     [ Form.field "name" "Name" Form.Line "Chola"; Form.field "grade" "Grade" (Form.Choice [ "1"; "2" ]) "1"; Form.field "note" "Note" Form.Line "" ]
+
+let private sheet =
+    testList "SlideSheet" [
+        testCase "a sheet comes in over its time, leaves the way it came, and for less motion is there and gone at once" <| fun () ->
+            let ui = mkUi ()
+            let window = Vec2.create 1000.0f 600.0f
+            let p : SlideSheet.Props = { Edge = SlideSheet.Right; Size = 300.0f; Enter = Transition.linear 100; Leave = Transition.linear 100 }
+            let content = Semantic(Semantics.create "in" Role.Region "In", rectangle { bounds 0.0f 0.0f 100.0f 100.0f; fill Color.Transparent })
+            let state = SlideSheet.start ()
+            let left (ui: Ui<_>) (time: float32) (shown: Scene voption) =
+                let scene = SlideSheet.view { ui with Time = time } window state p shown
+                SemanticTree.walk scene |> Array.tryFind (fun n -> n.Id = "in") |> Option.map (fun _ -> (placed scene "in").Bounds.X)
+            left ui 0.0f (ValueSome content) |> ignore
+            Expect.equal (left ui 50.0f (ValueSome content), left ui 100.0f (ValueSome content)) (Some 850.0f, Some 700.0f) "half in, then in"
+            left ui 100.0f ValueNone |> ignore
+            Expect.equal (left ui 150.0f ValueNone, left ui 200.0f ValueNone) (Some 850.0f, None) "half out, then gone"
+            let still = { ui with State = { ui.State with ReducedMotion = true } }
+            Expect.equal (left still 300.0f (ValueSome content), left still 300.0f ValueNone) (Some 700.0f, None) "at once"
+    ]
 
 let private form =
     testList "Form" [
@@ -376,4 +396,4 @@ let private week =
             Expect.equal (moves.Count, opened.Count) (0, 0) "read only"
     ]
 
-let suites : Test list = [ board; week; timeline; form; frameParts ]
+let suites : Test list = [ board; week; timeline; form; sheet; frameParts ]

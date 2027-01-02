@@ -19,6 +19,53 @@ module Dialog =
                                                rectangle { bounds 0.0f 0.0f w h; radius 12.0f; fill th.Surface; stroke th.Border 1.0f; shadow 0 14 40 (rgba 0 0 0 190) })
                                       Clip(Rect.create 0.0f 0.0f w h, content w) ])) ]
 
+/// A panel that comes in over the window from one of its edges and leaves the way it came: a record on a phone, the inspector beside the table of a desk.  The application only says
+/// whether there is something to show; the motion, and what is on its way out, are kept here.  For a person who asked for less motion it is there, or gone, at once.
+module SlideSheet =
+    type Edge =
+        | Bottom
+        | Right
+
+    /// Kept beside the model (a field of it), and only read and written where the scene is built.
+    type State =
+        { mutable Motion: Ease
+          /// what was shown last: it is what leaves
+          mutable Held: Scene }
+
+    let start () : State = { Motion = Ease.still 0.0f; Held = Empty }
+
+    type Props =
+        { Edge: Edge
+          /// the height of a sheet at the bottom, the width of one at the right
+          Size: float32
+          Enter: Transition
+          Leave: Transition }
+
+    /// `content` is drawn from its own corner; `ValueNone` closes the sheet.
+    let view (ui: Ui<'m>) (window: Vec2) (state: State) (p: Props) (content: Scene voption) : Scene =
+        let target, transition =
+            match content with
+            | ValueSome scene ->
+                state.Held <- scene
+                1.0f, p.Enter
+            | ValueNone -> 0.0f, p.Leave
+        state.Motion <- Ease.towards (if ui.State.ReducedMotion then Transition.linear 0 else transition) target ui.Time state.Motion
+        let shown = Ease.value state.Motion
+        if content.IsNone && shown <= 0.0f then
+            state.Held <- Empty
+            Empty
+        else
+            let away = p.Size * (1.0f - shown)
+            let x, y, w, h =
+                match p.Edge with
+                | Right -> window.X - p.Size + away, 0.0f, p.Size, window.Y
+                | Bottom -> 0.0f, window.Y - p.Size + away, window.X, p.Size
+            // what leaves is no longer to be pressed
+            let cover =
+                if content.IsSome then Empty
+                else Reactive((fun _ -> true), rectangle { bounds 0.0f 0.0f w h; fill Color.Transparent })
+            Ease.frames state.Motion (Clip(Rect.create 0.0f 0.0f window.X window.Y, shift x y (Group [ state.Held; cover ])))
+
 /// The keys of an application, read from its commands: one sheet in two columns.
 module Shortcuts =
     let view (ui: Ui<'m>) (window: Vec2) (groups: string list) (all: Command<'model, 'msg> list) (onClose: unit -> unit) : Scene =
