@@ -32,6 +32,12 @@ let contrast (a: Color) (b: Color) =
     (max la lb + 0.05) / (min la lb + 0.05)
 
 let contrastTests () =
+    check "tempo: the durations and the curve are the design's"
+        (Tempo.fast.DurationMs = 90.0f && Tempo.change.DurationMs = 160.0f && Tempo.enter.DurationMs = 280.0f && Tempo.leave.DurationMs = 160.0f
+         && (match Tempo.enter.Easing with
+             | CubicBezier(a, b) -> a = Vec2.create 0.2f 0.0f && b = Vec2.create 0.0f 1.0f
+             | _ -> false))
+    check "tempo: less motion is none" ((Tempo.respecting true Tempo.enter).DurationMs = 0.0f && Tempo.respecting false Tempo.enter = Tempo.enter)
     for name, (t: Theme) in [ "dark", Theme.dark; "light", Theme.light; "platform dark", Brand.dark; "platform light", Brand.light ] do
         let surfaces = [ "Background", t.Background; "Surface", t.Surface; "SurfaceRaised", t.SurfaceRaised ]
         let text (what: string) (fg: Color) (bg: Color) = check (sprintf "%s: %s %.2f : 1 (4.5)" name what (contrast fg bg)) (contrast fg bg >= 4.5)
@@ -869,6 +875,103 @@ let treeTests () =
     check "tree: End and Home go to the ends" (key "t/p1" "End" [ "p1" ] = "" && state.Focus = Some "t/p2" && key "t/d1" "Home" [ "p1" ] = "" && state.Focus = Some "t/p1")
     check "tree: Enter and Space select the focused node" (key "t/d1" "Enter" [ "p1" ] = "" && selected.Value = "d1" && (selected.Value <- ""; key "t/a1" " " [ "p1" ] = "" && selected.Value = "a1"))
 
+    // the same model as a drill-down: only the children of the node the path leads to, and a header that leaves
+    reset ()
+    let entered = ref ""
+    let left = ref 0
+    let drillView (path: string list) (sel: string) =
+        Tree.view ui "d" "Projects" { Tree.make roots sel (fun _ -> false) (fun id -> selected.Value <- id) ignore with Mode = Tree.Drill; Path = path; OnEnter = (fun id -> entered.Value <- id); OnLeave = (fun () -> left.Value <- left.Value + 1) }
+    let shown, here, whole = Tree.resolve roots [ "p1"; "a1" ]
+    check "drill: a path leads to the children of its last node" (shown |> List.map (fun n -> n.Id) = [ "a1x"; "a1y" ] && here = Some (List.head (List.head roots).Children) && whole)
+    let shown2, here2, whole2 = Tree.resolve roots [ "p1"; "zz"; "a1x" ]
+    check "drill: a path that broke shows the nearest node that exists, and says so" (shown2 |> List.map (fun n -> n.Id) = [ "a1"; "d1" ] && (here2 |> Option.map (fun n -> n.Id)) = Some "p1" && not whole2)
+    check "drill: the top shows the roots" (let s, h, w = Tree.resolve roots [] in s.Length = 2 && h.IsNone && w)
+    check "drill: a phone drills, a wide window has the outline" (Tree.modeFor 390.0f = Tree.Drill && Tree.modeFor 1400.0f = Tree.Outline && Tree.modeFor 560.0f = Tree.Outline)
+    let top = nodes (drillView [] "")
+    check "drill: at the top there is no way back, and the roots are the rows" (top |> Array.filter (fun n -> n.Role = Role.Button) |> Array.isEmpty && (top |> Array.filter (fun n -> n.Role = Role.TreeItem) |> Array.map (fun n -> n.Name)) = [| "Plant"; "Archive" |])
+    let deep = nodes (drillView [ "p1" ] "")
+    check "drill: inside a node the header is a button that names where one is, and the rows are its children at level 2" ((deep |> Array.filter (fun n -> n.Role = Role.Button) |> Array.map (fun n -> n.Name)) = [| "Back from Plant" |] && (deep |> Array.filter (fun n -> n.Role = Role.TreeItem) |> Array.map (fun n -> n.Name, n.Level)) = [| "Assets", 2; "Drawings", 2 |])
+    let dact (id: string) (a: SemanticAction) (path: string list) = (find ("d/" + id) (drillView path "")).Act a
+    selected.Value <- ""
+    dact "p1" SemanticAction.Activate []
+    check "drill: a node with children is entered by Activate and is not selected" (entered.Value = "p1" && selected.Value = "")
+    dact "p2" SemanticAction.Activate []
+    check "drill: a leaf is selected by Activate" (selected.Value = "p2")
+    entered.Value <- ""
+    dact "p2" SemanticAction.Expand []
+    check "drill: Right on a leaf does nothing" (entered.Value = "")
+    dact "a1" SemanticAction.Expand [ "p1" ]
+    check "drill: Right enters a node with children" (entered.Value = "a1")
+    dact "a1" SemanticAction.Collapse [ "p1" ]
+    check "drill: Left leaves" (left.Value = 1)
+    dact "p1" SemanticAction.Collapse []
+    check "drill: Left at the top goes nowhere" (left.Value = 1)
+    (find "d/back" (drillView [ "p1" ] "")).Act SemanticAction.Activate
+    check "drill: the header leaves" (left.Value = 2)
+    dact "a1" SemanticAction.Increment [ "p1" ]
+    check "drill: Down walks the rows of this node" (focus () = Some "d/d1")
+    dact "a1" SemanticAction.Last [ "p1" ]
+    check "drill: End goes to the last row of this node" (focus () = Some "d/d1")
+    dact "d1" SemanticAction.First [ "p1" ]
+    check "drill: Home goes to the first row of this node" (focus () = Some "d/a1")
+    check "drill: a row is as high as a target a finger can hit" (Tree.rowHeight ui >= Ui.MinTarget)
+    let dkey (focused: string) (k: string) (path: string list) =
+        let ui2 = { mkUi () with State = { UiState.empty with Focus = Some focused } }
+        let view2 = Tree.view ui2 "d" "Projects" { Tree.make roots "" (fun _ -> false) ignore ignore with Mode = Tree.Drill; Path = path; OnEnter = (fun id -> entered.Value <- id); OnLeave = (fun () -> left.Value <- left.Value + 1) }
+        let delivered = ref ""
+        (match Ui.root ui2 (fun k -> delivered.Value <- k) view2 with Reactive(h, _) -> h (KeyDown k) |> ignore | _ -> ())
+        delivered.Value
+    entered.Value <- ""
+    check "drill: the keys of a browser: ArrowRight enters, ArrowLeft leaves, the app hears neither" (dkey "d/a1" "ArrowRight" [ "p1" ] = "" && entered.Value = "a1" && (let l = left.Value in dkey "d/a1" "ArrowLeft" [ "p1" ] = "" && left.Value = l + 1))
+
+    // breadcrumbs: the same list under the path as buttons, each a way out; and the search
+    let jumped = ref [ "-" ]
+    let crumbView (path: string list) (width: float32) =
+        Tree.view ui "c" "Projects" { Tree.make roots "" (fun _ -> false) ignore ignore with Mode = Tree.Crumbs; Path = path; Width = width; OnEnter = (fun id -> entered.Value <- id); OnJump = (fun p -> jumped.Value <- p) }
+    let cn = nodes (crumbView [ "p1"; "a1" ] 400.0f)
+    check "crumbs: the rows are the children of the node, the crumbs are buttons for the levels above and the last is no button" ((cn |> Array.filter (fun n -> n.Role = Role.TreeItem) |> Array.map (fun n -> n.Name)) = [| "Pump 1"; "Valve 2" |] && (cn |> Array.filter (fun n -> n.Role = Role.Button) |> Array.map (fun n -> n.Name)) = [| "Go to Projects"; "Go to Plant" |] && cn |> Array.exists (fun n -> n.Role = Role.StaticText && n.Name = "Assets"))
+    check "crumbs: at the top there is no crumb row" (nodes (crumbView [] 400.0f) |> Array.filter (fun n -> n.Role = Role.Button) |> Array.isEmpty)
+    (find "c/crumb/1" (crumbView [ "p1"; "a1" ] 400.0f)).Act SemanticAction.Activate
+    check "crumbs: a crumb leaves to its level (the ids above it)" (jumped.Value = [ "p1" ])
+    (find "c/crumb/0" (crumbView [ "p1"; "a1" ] 400.0f)).Act SemanticAction.Activate
+    check "crumbs: the first is the top" (jumped.Value = [])
+    check "crumbs: when they do not fit the oldest are one button that leaves one level above the first shown" (let narrow = nodes (crumbView [ "p1"; "a1" ] 20.0f) in (narrow |> Array.filter (fun n -> n.Role = Role.Button) |> Array.map (fun n -> n.Name)).[0] = "Earlier levels")
+    check "search: nodes whose label holds the text, with where they are; nothing for an empty text" ((Tree.search roots "pu" |> List.map (fun n -> n.Id, n.Detail)) = [ "a1x", "Plant › Assets" ] && (Tree.search roots " ").IsEmpty && (Tree.search roots "A" |> List.map (fun n -> n.Id)) = [ "p1"; "a1"; "a1y"; "d1"; "p2" ])
+    let fv = nodes (Tree.view ui "f" "Projects" { Tree.make roots "" (fun _ -> false) (fun id -> selected.Value <- id) ignore with Mode = Tree.Find; Query = "va" })
+    check "search: the matches are rows of the list, with the keys of the tree" ((fv |> Array.filter (fun n -> n.Role = Role.TreeItem) |> Array.map (fun n -> n.Name)) = [| "Valve 2" |])
+
+    // columns: one list per level, the path marked; the drop-down: the current node as a field, the list when dropped
+    let colView (path: string list) (width: float32) (sel: string) =
+        Tree.view ui "k" "Projects" { Tree.make roots sel (fun _ -> false) (fun id -> selected.Value <- id) ignore with Mode = Tree.Columns; Path = path; Width = width; OnJump = (fun p -> jumped.Value <- p) }
+    let kn = nodes (colView [ "p1"; "a1" ] 0.0f "")
+    let kitems = kn |> Array.filter (fun n -> n.Role = Role.TreeItem)
+    check "columns: a column for the roots and one for each node of the path, in order" ((kitems |> Array.map (fun n -> n.Name, n.Level)) = [| "Plant", 1; "Archive", 1; "Assets", 2; "Drawings", 2; "Pump 1", 3; "Valve 2", 3 |])
+    check "columns: the node of the path is marked in its column" ((kitems |> Array.filter (fun n -> n.Selected) |> Array.map (fun n -> n.Name)) = [| "Plant"; "Assets" |])
+    check "columns: only the last columns that fit the width are in the scene" ((nodes (colView [ "p1"; "a1" ] 400.0f "") |> Array.filter (fun n -> n.Role = Role.TreeItem) |> Array.map (fun n -> n.Level) |> Array.distinct) = [| 2; 3 |])
+    jumped.Value <- [ "-" ]
+    (find "k/a1" (colView [ "p1" ] 0.0f "")).Act SemanticAction.Activate
+    check "columns: a node with children is a way in: the path to it" (jumped.Value = [ "p1"; "a1" ])
+    (find "k/d1" (colView [ "p1" ] 0.0f "")).Act SemanticAction.Activate
+    check "columns: a leaf is chosen" (selected.Value = "d1" && jumped.Value = [ "p1"; "a1" ])
+    (find "k/a1" (colView [ "p1"; "a1" ] 0.0f "")).Act SemanticAction.Collapse
+    check "columns: Left goes out one level" (jumped.Value = [ "p1" ])
+    (find "k/p2" (colView [] 0.0f "")).Act SemanticAction.Collapse
+    check "columns: Left in the first column goes nowhere" (jumped.Value = [ "p1" ])
+    (find "k/p1" (colView [] 0.0f "")).Act SemanticAction.Increment
+    check "columns: Down walks the rows of the column" (focus () = Some "k/p2")
+    let dropped = ref [ true ]
+    let menuView (isDropped: bool) (path: string list) = Tree.view ui "m" "Projects" { Tree.make roots "" (fun _ -> false) ignore ignore with Mode = Tree.Menu; Path = path; Dropped = isDropped; Width = 240.0f; OnDrop = (fun d -> dropped.Value <- [ d ]); OnEnter = (fun id -> entered.Value <- id) }
+    let m0 = nodes (menuView false [ "p1" ])
+    let field = m0 |> Array.find (fun n -> n.Role = Role.ComboBox)
+    check "menu: the field says where one is, and that the list is closed; no rows while it is closed" (field.Value = "Plant" && field.Expanded = ValueSome false && (m0 |> Array.filter (fun n -> n.Role = Role.TreeItem) |> Array.isEmpty))
+    (find "m/field" (menuView false [])).Act SemanticAction.Activate
+    check "menu: a press asks to show the list" (dropped.Value = [ true ])
+    (find "m/field" (menuView true [])).Act SemanticAction.Activate
+    check "menu: and a press on an open one asks to hide it" (dropped.Value = [ false ])
+    let m1 = nodes (menuView true [ "p1" ])
+    check "menu: dropped, the list is the drill-down of the node" ((m1 |> Array.find (fun n -> n.Role = Role.ComboBox)).Expanded = ValueSome true && (m1 |> Array.filter (fun n -> n.Role = Role.TreeItem) |> Array.map (fun n -> n.Name)) = [| "Assets"; "Drawings" |])
+    check "menu: with no path the field carries the name of the tree" ((nodes (menuView false []) |> Array.find (fun n -> n.Role = Role.ComboBox)).Value = "Projects")
+
 // ── 7f. what a thumb works ─────────────────────────────────────────────────
 let thumbTests () =
     reset ()
@@ -1230,10 +1333,23 @@ let chartTests () =
             let plan = Plot.plan view (Plot.create |> Plot.title "Costs")
             { plan with Pick = Nearest; Target = { plan.Target with Marks = [| tile |] } })
     let chosen = ResizeArray<string>()
-    let shown selected = Chart.figureWith dark [] selected None ignore ignore (fun names -> chosen.AddRange names) figure 400.0f 240.0f
+    let shown selected = Chart.figureIn ui dark [] selected None ignore ignore (fun names -> chosen.AddRange names) figure 400.0f 240.0f
     d.Handle(shown [], PointerDown(Vec2.create 60.0f 40.0f, 0)) |> ignore
     d.Handle(shown [], PointerDown(Vec2.create 300.0f 200.0f, 0)) |> ignore
     check "charts: a press on a mark of a figure tells its names, a press beside it nothing" (List.ofSeq chosen = [ "Rent" ])
+    // the page's text engine measures the labels: in a face three times as wide, names no longer stand level (months would be thinned instead: a sequence)
+    let regions = Plot.create |> Plot.categories [ "North"; "South"; "East"; "West" ] |> Plot.bars "Pro" [ 4.0; 6.0; 5.0; 7.0 ]
+    let wide =
+        { new ITextEngine with
+            member _.Layout(text, style, _) = { Glyphs = [||]; Width = float32 text.Length * style.SizePx * 1.8f; Height = style.SizePx * style.LineHeight } }
+    let rec turned (s: Scene) : int =
+        match s with
+        | Transform(m, Transform(_, Clip(_, Scene.Text _))) when m.M12 <> 0.0f -> 1
+        | Group cs -> cs |> List.sumBy turned
+        | Transform(_, c) | Clip(_, c) | Semantic(_, c) | Reactive(_, c) | Cursor(_, c) -> turned c
+        | _ -> 0
+    let shownIn (ui: Ui<UiMsg>) = turned (Chart.view ui [] None ignore ignore regions 400.0f 240.0f)
+    check "charts: the labels are measured by the text engine of the page" (shownIn ui = 0 && shownIn { ui with Text = wide } = 4)
 
 let propertiesTests () =
     let ui = mkUi ()
@@ -1522,6 +1638,14 @@ let markdownResetTests () =
     for name, lines in edits do
         check ("set again, " + name) (set kept lines 160.0f = set (DocumentPage(TextEngine.approximate)) lines 160.0f)
     check "set again at another width" (set kept doc 90.0f = set (DocumentPage(TextEngine.approximate)) doc 90.0f)
+    // what an embed shows is not in its lines: it is set anew although they read as before
+    let embedding = [| "::: embed of=x"; ":::" |]
+    let words (target: string) =
+        let shown = FSharp.Wasm.Info.EmbedElement.expand (fun _ -> ValueSome(elements (Parser.parseLines [| target |]))) "plan" (elements (Parser.parseLines embedding))
+        kept.Arrange(shown, embedding, 160.0f, 10.0f)
+        kept.Fragments |> Array.map (fun f -> f.Text) |> String.concat ""
+    words "old" |> ignore
+    check "set again, what an embed shows" (words "new" = "new")
 
 /// A picture stands at its size once it is there, its description stands in for it until then; a press on a link to a part says so.
 let pictureTests () =

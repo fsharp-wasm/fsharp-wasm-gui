@@ -1,0 +1,15 @@
+{
+  "name": "fsharp-wasm-gui",
+  "version": "0.1.0",
+  "private": true,
+  "description": "The browser test of the GUI toolkit's faces of the tree (tests/TreeFaces, tests/e2e/tree.mjs)",
+  "type": "module",
+  "scripts": {
+    "build:faces": "bash build/faces.sh",
+    "test:e2e": "node tests/e2e/tree.mjs"
+  },
+  "devDependencies": {
+    "playwright": "1.59.1",
+    "@fsharp-wasm/runtime": "0.2.13-preview"
+  }
+}

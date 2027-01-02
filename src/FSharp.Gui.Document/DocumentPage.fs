@@ -179,6 +179,9 @@ type DocumentPage(text: ITextEngine, ?pictures: IPictures) =
           Decorations = drawn |> Seq.map (moveDecoration 0.0f -from) |> Array.ofSeq
           Height = float32 block.Height }
 
+    /// What an embed shows is not in the lines of its block.
+    let embeds (node: Element) = Element.fold (fun found e -> found || e.Kind = Kind.Embed) false node
+
     /// Set the blocks one under the other, each from what was kept when its source reads the same.
     let assemble (document: Element list) =
         let next = Dictionary<string, Laid>()
@@ -188,7 +191,7 @@ type DocumentPage(text: ITextEngine, ?pictures: IPictures) =
             if not first then at <- at + float32 (Flow.gap (float size))
             let from, laid =
                 match node.Origin with
-                | ValueSome o when o.Last < source.Length ->
+                | ValueSome o when o.Last < source.Length && not (embeds node) ->
                     // the first block of a page has no space above a heading
                     let key = (if first then "^" else "") + String.Join("\n", Array.sub source o.Line (o.Last - o.Line + 1))
                     let laid =

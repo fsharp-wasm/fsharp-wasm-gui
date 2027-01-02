@@ -260,6 +260,16 @@ module Ui =
 
     let root (ui: Ui<'m>) (onKey: string -> unit) (content: Scene) : Scene = rootText ui onKey ignore content
 
+module Fit =
+    /// The text broken at spaces into lines of at most `width`; a word that is wider than that is cut.
+    let lines (ui: Ui<'m>) (size: float32) (width: float32) (s: string) : string list =
+        let full, last =
+            s.Split(' ')
+            |> Array.fold (fun (full: string list, line: string) word ->
+                let longer = if line = "" then word else line + " " + word
+                if line = "" || Ui.textWidth ui size longer <= width then full, longer else line :: full, word) ([], "")
+        List.rev (last :: full) |> List.map (Ui.ellipsis ui size width)
+
 /// Minimal single-line text editing for hosts that only deliver key *names*
 /// (Silk.NET style: "A", "Space", "Number1", "Backspace"). Caret is always at the end.
 module TextEdit =

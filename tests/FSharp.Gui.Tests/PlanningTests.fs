@@ -6,7 +6,9 @@ open FSharp.Graphics.Core
 open FSharp.Graphics.Scene
 open FSharp.Gui
 open FSharp.Wasm.Data
+open FSharp.Wasm.Edit
 open Wasmecto
+open FSharp.Gui.Tests.WidgetTests
 
 let private mkUi () : Ui<UiMsg> =
     let state = ref UiState.empty
@@ -195,6 +197,71 @@ let private frameParts =
             (SemanticTree.walk scene |> Array.find (fun s -> s.Id = "add")).Act SemanticAction.Activate
             let _, width = Button.row ui [ "a", Button.make "Add" ignore; "b", Button.make "Add" ignore ]
             Expect.equal (added.Value, width) (1, 2.0f * Button.width ui (Button.make "Add" ignore) + ui.Theme.Gap) "pressed, side by side"
+        testCase "where there is nothing, what it says is said whole" <| fun () ->
+            let ui = mkUi ()
+            let about = "The forecast uses usual values until you set your own, and says which they are."
+            let view (about: string) =
+                EmptyState.view ui 390.0f 600.0f
+                    { Picture = Empty; PictureSize = 40.0f; Title = "Usual assumptions"; About = about; Actions = [ "own", Button.make "Set my own" ignore ] }
+            let said = drawnTexts (view about) |> List.filter (fun t -> t <> "Usual assumptions" && t <> "Set my own")
+            Expect.equal (String.concat " " said) about "in as many lines as it needs"
+            let top (scene: Scene) = (SemanticTree.collect (resolved scene) |> Array.find (fun n -> n.Info.Id = "own")).Bounds.Y
+            Expect.isTrue (top (view about) > top (view "Short.")) "and what can be done stands below all of it"
+        testCase "a cell is written where it is read: one write for a change, none without one" <| fun () ->
+            let frame : Grid.Frame = { Rows = 3; Cols = 3; Width = 600.0f; Height = 300.0f; Metrics = Grid.metrics }
+            let at = { Grid.start with Selected = Some(1, 1) }
+            let line (step: CellEdit.Step<string>) = step.Editing.Value
+            let opened = line (CellEdit.opened CellEdit.Line "Banda" "name" (1, 1) at)
+            Expect.equal (TextBuf.selected opened.Buf) "Banda" "all of it is selected"
+            let written = CellEdit.typed "Mwale" opened
+            for shift, name, cell in [ false, "Enter", (2, 1); true, "Enter", (0, 1); false, "Tab", (1, 2); true, "Tab", (1, 0); false, "Up", (0, 1); false, "Down", (2, 1) ] do
+                let step = CellEdit.key frame shift name at written
+                Expect.equal (step.Write, step.Grid.Selected, step.Editing.IsNone) (Some("name", "Mwale"), Some cell, true) name
+            let left = CellEdit.key frame false "Escape" at written
+            Expect.equal (left.Write, left.Editing.IsNone) (None, true) "Escape leaves it"
+            Expect.equal (CellEdit.key frame false "Enter" at opened).Write None "nothing was changed"
+            Expect.equal (line (CellEdit.key frame false "Backspace" at written)).Buf.Text "Mwal" "the line has its keys"
+            Expect.equal (line (CellEdit.amended CellEdit.Line "Banda" "name" (1, 1) at)).Buf.Caret 5 "F2 stands behind the text"
+            Expect.equal (line (CellEdit.typedOn CellEdit.Line "Banda" "name" (1, 1) "P" at)).Buf.Text "P" "typing writes it anew"
+            Expect.equal (CellEdit.typedOn CellEdit.Line "Banda" "name" (1, 1) " " at).Editing.IsNone true "Space is the grid's"
+        testCase "a cell turns, is asked for elsewhere or takes nothing; a press elsewhere takes the line" <| fun () ->
+            let at = { Grid.start with Selected = Some(0, 0) }
+            let turn value = (CellEdit.opened (CellEdit.Turn [ "No"; "Yes" ]) value "paid" (0, 0) at).Write
+            Expect.equal (turn "No", turn "Yes", turn "") (Some("paid", "Yes"), Some("paid", "No"), Some("paid", "No")) "the next, the first after the last"
+            let asked = CellEdit.opened CellEdit.Elsewhere "" "child" (0, 0) at
+            Expect.equal (asked.Ask, asked.Write) (Some "child", None) "asked for"
+            let fixedCell = CellEdit.opened CellEdit.Nothing "x" "code" (0, 0) at
+            Expect.equal (fixedCell.Editing.IsNone, fixedCell.Write, fixedCell.Ask) (true, None, None) "nothing"
+            let written = (CellEdit.opened CellEdit.Line "a" "a1" (0, 0) at).Editing |> Option.map (CellEdit.typed "b")
+            Expect.equal (CellEdit.follow { at with OffsetY = 10.0f } written).Editing.IsSome true "a scroll keeps it"
+            let away = CellEdit.follow { at with Selected = Some(1, 0) } written
+            Expect.equal (away.Write, away.Editing.IsNone) (Some("a1", "b"), true) "taken"
+        testCase "the line over a cell is a text field of the size of the cell" <| fun () ->
+            let ui = mkUi ()
+            let now = ref "Banda"
+            let s : CellEdit.State<int> = { At = 1; Row = 0; Col = 0; Was = "Banda"; Buf = TextBuf.create "Banda" }
+            let scene = CellEdit.editor ui "cell-edit" "Name" (fun n -> now.Value <- n.Buf.Text) s 120.0f 44.0f
+            (find "cell-edit" scene).Act(SemanticAction.SetText "Phiri")
+            Expect.equal (now.Value, (size scene).H) ("Phiri", 44.0f) "written by the platform too"
+        testCase "buttons that do not fit side by side go on in the next line, all of them in sight" <| fun () ->
+            let ui = mkUi ()
+            let ui = { ui with Theme = Theme.roomy ui.Theme }
+            let actions = [ for id, text in [ "found", "Set up my school"; "join", "Join"; "try", "Sample school" ] -> id, Button.make text ignore ]
+            let scene = EmptyState.view ui 320.0f 600.0f { Picture = Empty; PictureSize = 40.0f; Title = "Teach"; About = "Records."; Actions = actions }
+            let placed = SemanticTree.collect (resolved scene) |> Array.filter (fun n -> n.Info.Role = Role.Button)
+            Expect.equal (placed.Length, placed |> Array.filter (fun n -> n.Bounds.X >= 0.0f && n.Bounds.X + n.Bounds.W <= 320.0f) |> Array.length) (3, 3) "none cut off"
+        testCase "an application draws its own navigation where the list of items stands" <| fun () ->
+            let ui = mkUi ()
+            let own (w: float32) = Button.view ui "own" (Button.make (string w) ignore), 1000.0f
+            let item : Shell.NavItem = { Id = "a"; Title = "A"; Icon = Empty; Hint = ""; Badge = None }
+            let frame = { Shell.make "App" [ item ] "a" ignore with Nav = Some own }
+            let has (window: Vec2) (f: Shell.Frame) =
+                let ids = SemanticTree.walk (Shell.view ui "s" f window Empty) |> Array.map (fun s -> s.Id)
+                Array.contains "own" ids, Array.contains "s/nav/a" ids
+            let wide, phone = Vec2.create 1400.0f 800.0f, Vec2.create 390.0f 800.0f
+            Expect.equal (has wide frame) (true, false) "beside the page"
+            Expect.equal (has wide { frame with Collapsed = true }) (false, true) "collapsed, the pictures of the items"
+            Expect.equal (has phone { frame with DrawerOpen = true }) (true, false) "in the drawer"
         testCase "notices open what they name, and say how many do not fit" <| fun () ->
             let ui = mkUi ()
             let opened = ref ""
