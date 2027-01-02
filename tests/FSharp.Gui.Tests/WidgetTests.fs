@@ -737,6 +737,12 @@ let compactShellTests () =
     tap (Shell.view ui "app" (frame true) phone Empty) (centre (Shell.drawerItemRect phone 1))
     check "compact: a tap on an item chooses it" (chosen.Value = "milling")
     check "compact: and closes the drawer" (not opened.Value)
+    // the whole row answers, not only the mark that is drawn in it
+    let row = Shell.drawerItemRect phone 2
+    for y in [ row.Y + 1.0f; row.Y + row.H - 1.0f ] do
+        chosen.Value <- ""
+        tap (Shell.view ui "app" (frame true) phone Empty) (Vec2.create (row.W * 0.5f) y)
+        check "compact: an item is chosen at the edges of its row" (chosen.Value = "trends")
     opened.Value <- true; chosen.Value <- ""
     tap (Shell.view ui "app" (frame true) phone Empty) (Vec2.create 370.0f 500.0f)
     check "compact: a tap on the page beside the drawer closes it" (not opened.Value)

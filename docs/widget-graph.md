@@ -26,7 +26,7 @@ If the maintainer wants (1) to be data as well, that is a decision to take on th
 | second widget set | graphics `FSharp.Graphics.Widgets` | the same 11 module names again, 1390 lines (sdk-reorg row 4, graphics#18); its last outside user is the backend's canvas demo | exists twice |
 | toolkit state | gui `Ui<'Msg>`, `UiState` | `Hover`, `Pressed`, `Focus`, `Tapped`: all **`string option`**, the widget's id | one per host |
 | the design of a screen | ide `WidgetEditor/Model.fs` | `Node` = one record of **16 fields** (`Id: int`, a closed `Kind` of 12 cases, `X Y W H`, `Text`, `On`, `Value`, `Variant`, `FontSize`, `Rotation`, `Opacity`, `Tone`, `Radius`, `Locked`, `Hidden`, `Group`), a **flat list**, absolute positions, no nesting | 2485 lines in 10 files |
-| its history | ide | `History<Snapshot>`: two whole snapshots of all nodes per step (docs/histories.md of the core) | |
+| its history | ide | **was** `History<Snapshot>`: two snapshots of the model per step (the nodes share what did not change; the list cells in front of the changed element are copied: 568 / 1972 / 6760 bytes a step for pages of 6 / 50 / 200 elements, measured 2027-01-01, docs/histories.md of the core).  **Now** a `Graph.Timeline` over the design as a document (ide bec876c): 603 / 708 / 1054 bytes a step | |
 | its file | ide `Persist.fs` | JSON of its own, `"fsharp-wasm-widget-editor"`, fields with defaults so older files open | 88 lines |
 | its way out | ide `Export.fs` | the design as **F# source** that calls the widgets directly: the layout leaves the editor as code, so a running program cannot share it | 67 lines |
 | a document's page | gui `Gui.Document` | draws `Info.Element` (Flow boxes) as a `Scene`; not widgets | 472 lines |
@@ -91,3 +91,11 @@ The order follows the layers: gui (`render`) first, then its consumers one repos
 Measured: the sizes and counts above, read from the files; the absence of a common widget signature (11 modules of `Widgets.fs`, `grep` of `let view`); the five kinds of id.  **Not measured** (and needed before steps 1–3): the pixel equality of a `render` of the editor's sample page against its current surface; the bytes of the snapshot log and of the `Doc` form; the cost of deriving ids per frame (gui#20's measurement).  No code was written for this page.
 
 Looked for (find.mjs, 2027-01-01): `widget layout document node scene` -> `Info.Element`, `Graph.Doc`, `SceneDsl`, `WidgetEditor.Node`, `Gui.Document`, `FSharp.Graphics.Widgets`; nothing renders a widget from data today.
+
+## 8. Status, 2027-01-02 (the numbers are measured; the steps of section 4 are done as far as this says)
+
+- **Step 1 done** (gui 859fde0, ide 878d64f): `FSharp.Gui.Screen` draws the twelve `ui.*` kinds; 18 of 18 frames of the editor's page and kinds are byte-equal to `Nodes.widget` through the same stage, plus a rotated and faded box.  The old drawing (323 lines) stays until the maintainer says go.
+- **Step 2 done in part** (ide 0b7bf84): the design is an `Info.Element` (`Page`), saved as version 2, and a file of version 1 opens (a test opens a file saved by the old writer).  The editor still edits its `Node` list; the document is its file and its log.
+- **Step 3 done** (ide bec876c, core 9eab870, 0cfe6e5): the undo log is a `Graph.Timeline` over the design as a document; the model is a value again (`CanUndo`, `CanRedo`); the tape is bounded (`TapeLimit` 400).
+- **The decisions of section 6** were accepted by the coordinator on 2027-01-01 (two kinds of screen, `Info.Element`, handlers as names, ids derived); the maintainer can overrule them.
+- **Still to do:** the document as the editor's *model* (not only its file and its log), `ui.area` in an application (after gui#20), `Export`, and the newsletter and SCADA designers on the same base (ide#14: characterised next).

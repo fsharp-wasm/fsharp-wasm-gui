@@ -273,6 +273,8 @@ module Shell =
         let hint = if f.Collapsed || item.Hint = "" then Empty else shift (w - 14.0f - Ui.textWidth ui (th.FontSize - 3.0f) item.Hint) (textTop (th.FontSize - 3.0f) itemHeight) (Text(item.Hint, Ui.textStyle ui (th.FontSize - 3.0f) th.TextMuted))
         let face =
             Group [
+                // the whole row is the target (44 px); the mark drawn in it is lower
+                rectangle { bounds 0.0f 0.0f w itemHeight; fill Color.Transparent }
                 rectangle { bounds 8.0f 2.0f (w - 16.0f) (itemHeight - 4.0f); radius 8.0f; fill (if selected then th.SurfaceRaised elif hot then th.Surface else Color.Transparent) }
                 (if selected then rectangle { bounds 0.0f 10.0f 3.0f (itemHeight - 20.0f); radius 1.5f; fill th.Indicator } else Empty)
                 shift (if f.Collapsed then (w - 24.0f) * 0.5f else 22.0f) ((itemHeight - 24.0f) * 0.5f) item.Icon
