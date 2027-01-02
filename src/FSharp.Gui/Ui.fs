@@ -17,7 +17,9 @@ type UiState =
       Reveal: string voption
       Shift: bool
       /// what points, where the platform says it (`Host.Finger`): a finger, or a mouse or pen
-      Finger: bool voption }
+      Finger: bool voption
+      /// the person asked the system for less motion (`Host.ReducedMotion`): what would move is there at once
+      ReducedMotion: bool }
 
 [<RequireQualifiedAccess>]
 type UiMsg =
@@ -29,9 +31,10 @@ type UiMsg =
     | Blur
     | Shift of bool
     | Finger of bool
+    | ReducedMotion of bool
 
 module UiState =
-    let empty = { Hover = None; Pressed = None; Focus = None; Tapped = None; Reveal = ValueNone; Shift = false; Finger = ValueNone }
+    let empty = { Hover = None; Pressed = None; Focus = None; Tapped = None; Reveal = ValueNone; Shift = false; Finger = ValueNone; ReducedMotion = false }
 
     let update (s: UiState) (m: UiMsg) : UiState =
         match m with
@@ -45,6 +48,7 @@ module UiState =
         | UiMsg.Blur       -> { s with Focus = None; Tapped = None }
         | UiMsg.Shift v    -> { s with Shift = v }
         | UiMsg.Finger v   -> { s with Finger = ValueSome v }
+        | UiMsg.ReducedMotion v -> { s with ReducedMotion = v }
 
     /// Tab / Shift+Tab over an explicit focus order.
     let cycleFocus (order: string list) (backwards: bool) (s: UiState) : UiState =

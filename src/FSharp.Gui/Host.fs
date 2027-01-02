@@ -90,6 +90,9 @@ type Host<'Model, 'Msg>(text: ITextEngine, program: Program<'Model, 'Msg>, init:
     /// (a canvas host: `Invalidate`).
     member this.Finger(finger: bool) = this.Dispatch(program.Lift(UiMsg.Finger finger))
 
+    /// Whether the person asked the system for less motion (a canvas host: what `onReducedMotion` of the glue says).
+    member this.ReducedMotion(less: bool) = this.Dispatch(program.Lift(UiMsg.ReducedMotion less))
+
     /// The scene of the model for a canvas of `size`.  A canvas of another size is told to the model first: a page is held inside its window.
     member this.Build(time: float32, size: Vec2) : Scene =
         match program.Fit size model with
