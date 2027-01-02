@@ -32,6 +32,12 @@ let contrast (a: Color) (b: Color) =
     (max la lb + 0.05) / (min la lb + 0.05)
 
 let contrastTests () =
+    check "tempo: the durations and the curve are the design's"
+        (Tempo.fast.DurationMs = 90.0f && Tempo.change.DurationMs = 160.0f && Tempo.enter.DurationMs = 280.0f && Tempo.leave.DurationMs = 160.0f
+         && (match Tempo.enter.Easing with
+             | CubicBezier(a, b) -> a = Vec2.create 0.2f 0.0f && b = Vec2.create 0.0f 1.0f
+             | _ -> false))
+    check "tempo: less motion is none" ((Tempo.respecting true Tempo.enter).DurationMs = 0.0f && Tempo.respecting false Tempo.enter = Tempo.enter)
     for name, (t: Theme) in [ "dark", Theme.dark; "light", Theme.light; "platform dark", Brand.dark; "platform light", Brand.light ] do
         let surfaces = [ "Background", t.Background; "Surface", t.Surface; "SurfaceRaised", t.SurfaceRaised ]
         let text (what: string) (fg: Color) (bg: Color) = check (sprintf "%s: %s %.2f : 1 (4.5)" name what (contrast fg bg)) (contrast fg bg >= 4.5)
