@@ -1324,6 +1324,33 @@ let hostTests () =
     check "host: what points is told to the state of the pointer, and the scene is out of date" (host.State.Finger = ValueSome true && host.Version = before + 1)
     host.Finger false
     check "host: and a mouse again" (host.State.Finger = ValueSome false)
+
+    // the same program as a core program: a command is asked by the update and carried out by the host's `perform`, and an emit is applied inside the update
+    let asked = ResizeArray<string>()
+    let core : FSharp.Wasm.Elmish.Program<Counter, CounterMsg> =
+        { Init = (fun () -> { Count = 0; Window = Vec2.zero; Asking = false }, FSharp.Wasm.Elmish.Cmd.after 10 Inc)
+          Update =
+            (fun m msg ->
+                match msg with
+                | Inc when m.Count = 0 -> { m with Count = 1 }, FSharp.Wasm.Elmish.Batch [ FSharp.Wasm.Elmish.Emit Ask; FSharp.Wasm.Elmish.Cmd.call "storage" "save" (fun _ -> Done) ]
+                | Inc -> { m with Count = m.Count + 1 }, FSharp.Wasm.Elmish.CmdNone
+                | Ask -> { m with Asking = true }, FSharp.Wasm.Elmish.CmdNone
+                | Done -> { m with Asking = false }, FSharp.Wasm.Elmish.CmdNone
+                | Resized s -> { m with Window = s }, FSharp.Wasm.Elmish.CmdNone
+                | Gui _ -> m, FSharp.Wasm.Elmish.CmdNone)
+          Subscribe = (fun _ -> []) }
+    let perform (dispatch: CounterMsg -> unit) (cmd: FSharp.Wasm.Elmish.Cmd<CounterMsg>) =
+        match cmd with
+        | FSharp.Wasm.Elmish.After(ms, _) -> asked.Add(sprintf "after %d" ms)
+        | FSharp.Wasm.Elmish.Call(s, r, reply) -> asked.Add(s + " " + r); dispatch (reply "ok")
+        | _ -> ()
+    let coreHost = Host.ofCore TextEngine.approximate program core perform clock
+    check "host of a core program: what Init asked is performed when the host is made" (List.ofSeq asked = [ "after 10" ])
+    coreHost.Dispatch Inc
+    check "host of a core program: an emit is applied inside the update, a call is performed and its answer is dispatched" (List.ofSeq asked = [ "after 10"; "storage save" ] && coreHost.Model.Count = 1 && not coreHost.Model.Asking)
+    check "host of a core program: the answer of a command is a message of the host, counted like any other" (coreHost.Version = 2 && coreHost.Model.Count = 1)
+    coreHost.Dispatch(Gui(UiMsg.Focus "a"))
+    check "host of a core program: the toolkit's messages still move the state the host holds" (coreHost.State.Focus = Some "a")
     let button (h: Host<Counter, CounterMsg>) =
         Resolve.bounds (Resolve.resolve TextEngine.approximate 10000.0f (h.Build(0.0f, Vec2.create 1000.0f 600.0f))) |> Option.map (fun b -> b.H)
     let host3 = Host<Counter, CounterMsg>(TextEngine.approximate, { program with View = (fun ui _ _ -> Button.view ui "b" (Button.make "x" ignore)) }, { Count = 0; Window = Vec2.zero; Asking = false }, clock)

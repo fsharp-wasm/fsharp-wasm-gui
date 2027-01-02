@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- FSharp.Gui.Screen: a screen that a person authors, as data.  An element of FSharp.Wasm.Info (kind `ui.button`, properties, children) drawn with the widgets of FSharp.Gui: the one place with the case on
+       the kinds (docs/widget-graph.md).  A satellite, so that FSharp.Gui does not reference Info and Icons.  Runs under .NET and as WebAssembly GC. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <RootNamespace>FSharp.Gui</RootNamespace>
+    <AssemblyName>FSharp.Gui.Screen</AssemblyName>
+    <Optimize>true</Optimize>
+    <NuGetAudit>false</NuGetAudit>
+    <IsPackable>true</IsPackable>
+    <Description>Screens as data for the widget toolkit: elements of FSharp.Wasm.Info of the kinds ui.button, ui.label, ui.slider and so on, drawn with the widgets of FSharp.Gui. Runs under .NET and as WebAssembly GC.</Description>
+    <PackageTags>screen;widgets;gui;fsharp;webassembly;wasmgc</PackageTags>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="Screen.fs" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../FSharp.Gui/FSharp.Gui.fsproj" />
+    <PackageReference Include="FSharp.Graphics.Icons" />
+    <PackageReference Include="FSharp.Wasm.Graph" />
+    <PackageReference Include="FSharp.Wasm.Icons" />
+    <PackageReference Include="FSharp.Wasm.Info" />
+  </ItemGroup>
+</Project>

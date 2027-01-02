@@ -4,6 +4,6 @@ module FSharp.Gui.Tests.WasmTestsMain
 
 open Wasmecto.Runner
 
-do register (FSharp.Gui.Tests.WidgetTests.suites @ FSharp.Gui.Tests.PlanningTests.suites @ FSharp.Gui.Tests.AccountTests.suites @ FSharp.Gui.Tests.KeyboardTests.suites)
+do register (FSharp.Gui.Tests.WidgetTests.suites @ FSharp.Gui.Tests.PlanningTests.suites @ FSharp.Gui.Tests.AccountTests.suites @ FSharp.Gui.Tests.KeyboardTests.suites @ FSharp.Gui.Tests.ScreenTests.suites)
 
 let wasmecto_run () : int = runRegistered ()

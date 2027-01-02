@@ -48,5 +48,6 @@
     <PackageReference Include="FSharp.Graphics.Interact" />
     <PackageReference Include="FSharp.Wasm.Data" />
     <PackageReference Include="FSharp.Wasm.Edit" />
+    <PackageReference Include="FSharp.Wasm.Elmish" />
   </ItemGroup>
 </Project>
