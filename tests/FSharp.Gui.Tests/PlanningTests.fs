@@ -7,6 +7,7 @@ open FSharp.Graphics.Scene
 open FSharp.Gui
 open FSharp.Wasm.Data
 open Wasmecto
+open FSharp.Gui.Tests.WidgetTests
 
 let private mkUi () : Ui<UiMsg> =
     let state = ref UiState.empty
@@ -195,6 +196,16 @@ let private frameParts =
             (SemanticTree.walk scene |> Array.find (fun s -> s.Id = "add")).Act SemanticAction.Activate
             let _, width = Button.row ui [ "a", Button.make "Add" ignore; "b", Button.make "Add" ignore ]
             Expect.equal (added.Value, width) (1, 2.0f * Button.width ui (Button.make "Add" ignore) + ui.Theme.Gap) "pressed, side by side"
+        testCase "where there is nothing, what it says is said whole" <| fun () ->
+            let ui = mkUi ()
+            let about = "The forecast uses usual values until you set your own, and says which they are."
+            let view (about: string) =
+                EmptyState.view ui 390.0f 600.0f
+                    { Picture = Empty; PictureSize = 40.0f; Title = "Usual assumptions"; About = about; Actions = [ "own", Button.make "Set my own" ignore ] }
+            let said = drawnTexts (view about) |> List.filter (fun t -> t <> "Usual assumptions" && t <> "Set my own")
+            Expect.equal (String.concat " " said) about "in as many lines as it needs"
+            let top (scene: Scene) = (SemanticTree.collect (resolved scene) |> Array.find (fun n -> n.Info.Id = "own")).Bounds.Y
+            Expect.isTrue (top (view about) > top (view "Short.")) "and what can be done stands below all of it"
         testCase "notices open what they name, and say how many do not fit" <| fun () ->
             let ui = mkUi ()
             let opened = ref ""

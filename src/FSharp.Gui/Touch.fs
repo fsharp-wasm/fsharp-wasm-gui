@@ -18,16 +18,6 @@ module Flow =
                 x + extent.X + between, y, max line extent.Y, shift x y scene :: placed) (0.0f, 0.0f, 0.0f, [])
         Group(List.rev placed)
 
-module Fit =
-    /// The text broken at spaces into lines of at most `width`; a word that is wider than that is cut.
-    let lines (ui: Ui<'m>) (size: float32) (width: float32) (s: string) : string list =
-        let full, last =
-            s.Split(' ')
-            |> Array.fold (fun (full: string list, line: string) word ->
-                let longer = if line = "" then word else line + " " + word
-                if line = "" || Ui.textWidth ui size longer <= width then full, longer else line :: full, word) ([], "")
-        List.rev (last :: full) |> List.map (Ui.ellipsis ui size width)
-
 /// Text that goes on in the next line where the width ends.
 module Paragraph =
     let view (ui: Ui<'m>) (size: float32) (color: Color) (width: float32) (s: string) : Scene =

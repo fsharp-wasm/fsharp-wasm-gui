@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+- 2027-01-02: **`EmptyState` wraps what it says** instead of cutting it to one line (at 390 px on every empty page); `Fit` moved to `Ui.fs`, its name and use unchanged (#30, part 1).
+
 - 2027-01-02: **a block with an `embed` is set anew** (`DocumentPage`): it was kept by its source lines, which stay the same when what it shows changes.
 - 2027-01-02: **a navigation item of the `Shell` is a target over its whole row** (44 px): only the mark drawn in it answered, 40 px with 4 px of nothing between two items.
 
