@@ -128,6 +128,12 @@ module Tree =
                     here @ walk (n.Label :: above) n.Children)
             walk [] roots
 
+    /// After a way in or out the row that had the focus may be gone: the focus goes to the first row of what is shown at `path` (a way in), so that the keyboard does not stand on a row that is not there.
+    let private focusFirst (ui: Ui<'m>) (id: string) (roots: Node list) (path: string list) : unit =
+        match resolve roots path with
+        | first :: _, _, true -> Ui.focusOn ui (id + "/" + first.Id)
+        | _ -> ()
+
     let private indent = 16.0f
     let private slot = 16.0f
 
@@ -201,8 +207,11 @@ module Tree =
                 else
                     let mid = rid + "/toggle"
                     let c = if selected then th.OnAccent elif Ui.isHover ui mid then th.Text else th.TextMuted
-                    let hit = Group [ rectangle { bounds 0.0f 0.0f slot slot; radius 4.0f; fill Color.Transparent }; chevron c r.Open ]
-                    shift x0 ((h - slot) * 0.5f) (Ui.semantic ui mid Role.Button ((if r.Open then "Close " else "Open ") + n.Label) (fun s -> { s with Focusable = false })
+                    // the mark is drawn small and hit wide: as wide as a target and as high as the row (on a phone a 16 px button cannot be pressed), not further left than the row
+                    let reach = Scalar.max' slot ui.Theme.Target
+                    let left = Scalar.max' 0.0f (x0 - (reach - slot) * 0.5f)
+                    let hit = Group [ rectangle { bounds 0.0f 0.0f reach h; radius 4.0f; fill Color.Transparent }; shift (x0 - left) ((h - slot) * 0.5f) (chevron c r.Open) ]
+                    shift left 0.0f (Ui.semantic ui mid Role.Button ((if r.Open then "Close " else "Open ") + n.Label) (fun s -> { s with Focusable = false })
                                                     (fun a -> match a with SemanticAction.Activate -> p.OnToggle n.Id | _ -> ()) (Ui.interactive ui mid (fun () -> p.OnToggle n.Id) hit))
             shift 0.0f (float32 (i - first) * h) (Group [ row; mark ])
         Semantic(Semantics.create id Role.Tree name, Group [ for i in first .. last - 1 -> rowScene i ])
@@ -232,17 +241,25 @@ module Tree =
             let line (a: float32, b: float32) (d: float32, e: float32) = Shape(Path(LineSdf(Vec2.create a b, Vec2.create d e, 1.6f), Solid c, None, None))
             if toRight then Group [ line (6.0f, 4.0f) (10.0f, 8.0f); line (10.0f, 8.0f) (6.0f, 12.0f) ]
             else Group [ line (10.0f, 4.0f) (6.0f, 8.0f); line (6.0f, 8.0f) (10.0f, 12.0f) ]
+        // a way in or out replaces the rows: the focus goes to the first row of what is entered, or back to the node that was left (its row is in the list above)
+        let enterNode (n: Node) : unit =
+            p.OnEnter n.Id
+            match n.Children with c :: _ -> Ui.focusOn ui (id + "/" + c.Id) | [] -> ()
+        let leaveNow () : unit =
+            match here with
+            | Some n -> p.OnLeave (); Ui.focusOn ui (id + "/" + n.Id)
+            | None -> ()
         let act (i: int) (a: SemanticAction) : unit =
             let go (j: int) = if j >= 0 && j < rs.Length then Ui.focusOn ui (id + "/" + rs.[j].Node.Id)
             let r = rs.[i]
             match a with
-            | SemanticAction.Activate -> if r.HasChildren then p.OnEnter r.Node.Id else p.OnSelect r.Node.Id
+            | SemanticAction.Activate -> if r.HasChildren then enterNode r.Node else p.OnSelect r.Node.Id
             | SemanticAction.Increment -> go (i + 1)
             | SemanticAction.Decrement -> go (i - 1)
             | SemanticAction.First -> go 0
             | SemanticAction.Last -> go (rs.Length - 1)
-            | SemanticAction.Expand -> if r.HasChildren then p.OnEnter r.Node.Id
-            | SemanticAction.Collapse -> if here.IsSome then p.OnLeave ()
+            | SemanticAction.Expand -> if r.HasChildren then enterNode r.Node
+            | SemanticAction.Collapse -> leaveNow ()
             | _ -> ()
         let rowScene (i: int) : Scene =
             let r = rs.[i]
@@ -264,7 +281,7 @@ module Tree =
                     (if r.HasChildren then shift (width - 8.0f - slot) ((h - slot) * 0.5f) (step quiet true) else Empty)
                     Ui.focusRing ui rid width h 4.0f
                 ]
-            let press () = if r.HasChildren then p.OnEnter n.Id else p.OnSelect n.Id
+            let press () = if r.HasChildren then enterNode n else p.OnSelect n.Id
             shift 0.0f (header + float32 (i - first) * h)
                 (Ui.semantic ui rid Role.TreeItem n.Label
                     (fun s -> { s with Selected = selected; Level = depth + 1; Expanded = ValueNone; Focusable = (i = tabbable) })
@@ -284,8 +301,8 @@ module Tree =
             Group [
                 if start > 0 then
                     let nid = id + "/crumb/more"
-                    yield Ui.semantic ui nid Role.Button "Earlier levels" (fun s -> s) (fun a -> match a with SemanticAction.Activate -> p.OnJump (List.truncate (start - 1) p.Path) | _ -> ())
-                            (Ui.interactive ui nid (fun () -> p.OnJump (List.truncate (start - 1) p.Path)) (Group [ Text("…", Ui.textStyle ui th.FontSize th.TextMuted) |> shift 8.0f ty; Ui.focusRing ui nid (wide "…") h 4.0f ]))
+                    yield Ui.semantic ui nid Role.Button "Earlier levels" (fun s -> s) (fun a -> match a with SemanticAction.Activate -> p.OnJump (List.truncate (start - 1) p.Path); focusFirst ui id p.Roots (List.truncate (start - 1) p.Path) | _ -> ())
+                            (Ui.interactive ui nid (fun () -> p.OnJump (List.truncate (start - 1) p.Path); focusFirst ui id p.Roots (List.truncate (start - 1) p.Path)) (Group [ Text("…", Ui.textStyle ui th.FontSize th.TextMuted) |> shift 8.0f ty; Ui.focusRing ui nid (wide "…") h 4.0f ]))
                     x <- wide "…"
                 for (i, l) in levels do
                     if i >= start then
@@ -295,7 +312,7 @@ module Tree =
                         let face = Group [ rectangle { bounds 0.0f 0.0f w h; radius 4.0f; fill (if Ui.isHover ui cid && not last then th.SurfaceRaised else Color.Transparent) }
                                            shift 8.0f ty (Text(l, Ui.textStyle ui th.FontSize (if last then th.Text else th.TextMuted)))
                                            Ui.focusRing ui cid w h 4.0f ]
-                        let jump () = p.OnJump (List.truncate i p.Path)
+                        let jump () = p.OnJump (List.truncate i p.Path); focusFirst ui id p.Roots (List.truncate i p.Path)
                         yield shift x 0.0f (if last then Ui.semantic ui cid Role.StaticText l (fun s -> s) ignore face
                                             else Ui.semantic ui cid Role.Button ("Go to " + l) (fun s -> s) (fun a -> match a with SemanticAction.Activate -> jump () | _ -> ()) (Ui.interactive ui cid jump face))
                         x <- x + w
@@ -317,8 +334,8 @@ module Tree =
                         shift (4.0f + slot + 4.0f) ty (Text(n.Label, Ui.textStyle ui th.FontSize th.Text))
                         Ui.focusRing ui bid width h 4.0f
                     ]
-                Ui.semantic ui bid Role.Button ("Back from " + n.Label) (fun s -> s) (fun a -> match a with SemanticAction.Activate -> p.OnLeave () | _ -> ())
-                    (Ui.interactive ui bid p.OnLeave face)
+                Ui.semantic ui bid Role.Button ("Back from " + n.Label) (fun s -> s) (fun a -> match a with SemanticAction.Activate -> leaveNow () | _ -> ())
+                    (Ui.interactive ui bid leaveNow face)
         Semantic(Semantics.create id Role.Tree name, Group [ yield back; for i in first .. last - 1 -> rowScene i ])
 
     /// One list per level, side by side: the roots, then the children of each node on the path; the node of the path is marked in its column.  A node with children is a way in (tap, Right, Enter -> `OnJump` with the path to it), a leaf is chosen;
@@ -353,7 +370,8 @@ module Tree =
                     let ink = if selected then th.OnAccent else th.Text
                     let quiet = if selected then th.OnAccent else th.TextMuted
                     let hasKids = not n.Children.IsEmpty
-                    let press () = if hasKids then p.OnJump (List.truncate k p.Path @ [ n.Id ]) else p.OnSelect n.Id
+                    let into () = p.OnJump (List.truncate k p.Path @ [ n.Id ]); (match n.Children with c :: _ -> Ui.focusOn ui (id + "/" + c.Id) | [] -> ())
+                    let press () = if hasKids then into () else p.OnSelect n.Id
                     let face =
                         Group [
                             rectangle { bounds 0.0f 0.0f (colW - 4.0f) h; radius 4.0f; fill (if selected then th.Accent elif marked || hot then th.SurfaceRaised else Color.Transparent) }
@@ -368,8 +386,8 @@ module Tree =
                         | SemanticAction.Decrement -> go (i - 1)
                         | SemanticAction.First -> go 0
                         | SemanticAction.Last -> go (ids.Length - 1)
-                        | SemanticAction.Expand -> if hasKids then p.OnJump (List.truncate k p.Path @ [ n.Id ])
-                        | SemanticAction.Collapse -> if k > 0 then p.OnJump (List.truncate k p.Path)
+                        | SemanticAction.Expand -> if hasKids then into ()
+                        | SemanticAction.Collapse -> if k > 0 then (p.OnJump (List.truncate k p.Path); Ui.focusOn ui (id + "/" + List.item (k - 1) p.Path))
                         | _ -> ()
                     shift 0.0f (float32 i * h)
                         (Ui.semantic ui rid Role.TreeItem n.Label

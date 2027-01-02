@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>The faces of the tree</title>
+  <style>
+    html, body { margin: 0; height: 100%; background: #f4f1e8; overflow: hidden; }
+    #gfx { display: block; width: 100vw; height: 100vh; outline: none; touch-action: none; }
+  </style>
+</head>
+<body>
+  <canvas id="gfx" tabindex="0" aria-label="The faces of the tree"></canvas>
+  <script type="module">
+    import { boot } from "./runtime/boot.js";
+    import { mount } from "./runtime/gfx.js";
+    const instance = await boot({ wasm: new URL("./TreeFaces.wasm", import.meta.url), entry: "start" });
+    if (instance) {
+      window.__module = instance;
+      mount(instance, "gfx");
+      document.getElementById("gfx").focus();
+    }
+  </script>
+</body>
+</html>
