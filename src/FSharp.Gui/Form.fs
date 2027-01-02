@@ -8,7 +8,7 @@ open FSharp.Graphics.SceneDsl
 open FSharp.Wasm.Data
 open FSharp.Wasm.Edit
 
-/// The fields of a record, one under the other: lines of text edited in place with a caret, choices that open a list, dates picked from a month or typed, switches, and links that the application picks.  The values are the
+/// The fields of a record, in as many columns as the width holds (one on a phone, up to three), in sections and with the rarely needed ones behind "More": lines of text edited in place with a caret, choices that open a list, dates picked from a month or typed, switches, and links that the application picks.  The values are the
 /// application's; which field is written or which list is open is `State`.  The application hands the keys and the typed text to `key` and `typed` while a field is written.
 module Form =
 
@@ -31,19 +31,27 @@ module Form =
           /// said under the field when there is no error: the format, what it is for
           Hint: string
           /// why the value is not accepted ("" it is)
-          Error: string }
+          Error: string
+          /// a section begins at this field, under this heading; "" none
+          Heading: string
+          /// rarely needed: behind "More" until that is pressed (a field with an error is shown all the same)
+          More: bool }
 
     let field (id: string) (label: string) (kind: Kind) (value: string) : Field =
-        { Id = id; Label = label; Value = value; Kind = kind; Hint = ""; Error = "" }
+        { Id = id; Label = label; Value = value; Kind = kind; Hint = ""; Error = ""; Heading = ""; More = false }
 
     type State =
         { Editing: (string * TextBuf) option
           /// the choice whose list, or the date whose calendar, is open
           Open: string option
           /// the month the open calendar was paged to (its first day); none: the month of the date
-          Month: int option }
+          Month: int option
+          /// the rarely needed fields are shown
+          More: bool }
 
-    let start : State = { Editing = None; Open = None; Month = None }
+    let start : State = { Editing = None; Open = None; Month = None; More = false }
+
+    let private shown (s: State) (f: Field) : bool = s.More || not f.More || f.Error <> ""
 
     let private written (kind: Kind) : bool =
         match kind with
@@ -62,23 +70,25 @@ module Form =
 
     /// The keys while a field is written or a list is open: Enter finishes, Escape leaves it as it was, Tab (with Shift: back) finishes and writes the next line.
     let key (fields: Field list) (shift: bool) (name: string) (s: State) : Key =
+        // what is shown stays shown
+        let keep (next: State) = { next with More = s.More }
         match s.Editing, s.Open with
         | Some(id, buf), _ ->
             match name with
-            | "Escape" -> Stay start
-            | "Enter" -> Commit(id, buf.Text, start)
+            | "Escape" -> Stay(keep start)
+            | "Enter" -> Commit(id, buf.Text, keep start)
             | "Tab" ->
-                let lines = fields |> List.filter (fun f -> written f.Kind)
+                let lines = fields |> List.filter (fun f -> written f.Kind && shown s f)
                 let next =
                     match lines |> List.tryFindIndex (fun f -> f.Id = id) with
                     | Some i -> List.tryItem (i + (if shift then -1 else 1)) lines
                     | None -> None
-                Commit(id, buf.Text, (match next with Some f -> edit f | None -> start))
+                Commit(id, buf.Text, keep (match next with Some f -> edit f | None -> start))
             | _ ->
                 match TextBuf.key shift name buf with
                 | Some b -> Stay { s with Editing = Some(id, b) }
                 | None -> Ignored
-        | None, Some _ -> if name = "Escape" then Stay start else Ignored
+        | None, Some _ -> if name = "Escape" then Stay(keep start) else Ignored
         | None, None -> Ignored
 
     let typed (text: string) (s: State) : State =
@@ -127,7 +137,7 @@ module Form =
                          Scene.translate ((w - Ui.textWidth ui th.FontSize text) * 0.5f) ((h - th.FontSize * 1.2f) * 0.5f) (Text(text, Ui.textStyle ui th.FontSize (if selected then th.OnAccent else th.Text))) ]) ""
         let page (months: int) = fun () -> p.OnState { p.State with Month = Some(Dates.addMonths months month) }
         let pick (value: string) = fun () ->
-            p.OnState start
+            p.OnState { start with More = p.State.More }
             p.OnCommit f.Id value
         let title = Dates.monthNames.[m - 1] + " " + string year
         let header =
@@ -160,6 +170,9 @@ module Form =
         let small = th.FontSize - 2.0f
         let h = th.ControlHeight
         let textY = (h - th.FontSize * 1.2f) * 0.5f
+        // nothing written and nothing open, and what was shown still shown
+        let fresh = { start with More = p.State.More }
+        let writeNext (f: Field) = { edit f with More = p.State.More }
         // leaving a field that is written takes its text
         let settle (next: State) =
             (match p.State.Editing with
@@ -168,38 +181,41 @@ module Form =
             p.OnState next
         let button (fid: string) (name: string) (role: Role) (onPress: unit -> unit) (face: Scene) (value: string) =
             button ui fid name role false onPress face value
-        let box (fid: string) (value: string) (muted: bool) (mark: Scene) =
-            Group [ rectangle { bounds 0.0f 0.0f p.Width h; radius th.Radius; fill th.Background; stroke (if Ui.isHover ui fid then th.Text else th.Control) 1.0f }
-                    Scene.translate 10.0f textY (Text(Ui.ellipsis ui th.FontSize (p.Width - 44.0f) value, Ui.textStyle ui th.FontSize (if muted then th.TextMuted else th.Text)))
+        let box (w: float32) (fid: string) (value: string) (muted: bool) (mark: Scene) =
+            Group [ rectangle { bounds 0.0f 0.0f w h; radius th.Radius; fill th.Background; stroke (if Ui.isHover ui fid then th.Text else th.Control) 1.0f }
+                    Scene.translate 10.0f textY (Text(Ui.ellipsis ui th.FontSize (w - 44.0f) value, Ui.textStyle ui th.FontSize (if muted then th.TextMuted else th.Text)))
                     mark
-                    Ui.focusRing ui fid p.Width h th.Radius ]
-        let chevron =
+                    Ui.focusRing ui fid w h th.Radius ]
+        let chevron (w: float32) =
             let y = h * 0.5f
-            Group [ stroked (p.Width - 24.0f, y - 2.0f) (p.Width - 19.0f, y + 3.0f) th.TextMuted; stroked (p.Width - 19.0f, y + 3.0f) (p.Width - 14.0f, y - 2.0f) th.TextMuted ]
-        let leaf =
+            Group [ stroked (w - 24.0f, y - 2.0f) (w - 19.0f, y + 3.0f) th.TextMuted; stroked (w - 19.0f, y + 3.0f) (w - 14.0f, y - 2.0f) th.TextMuted ]
+        let leaf (w: float32) =
             // a sheet of a calendar: a frame, its head line and the two rings
-            let x, y = p.Width - 27.0f, h * 0.5f - 7.0f
+            let x, y = w - 27.0f, h * 0.5f - 7.0f
             Group [ rectangle { bounds x (y + 1.0f) 15.0f 14.0f; radius 3.0f; fill Color.Transparent; stroke th.TextMuted 1.5f }
                     stroked (x + 1.0f, y + 6.0f) (x + 14.0f, y + 6.0f) th.TextMuted
                     stroked (x + 4.0f, y - 1.0f) (x + 4.0f, y + 2.0f) th.TextMuted
                     stroked (x + 11.0f, y - 1.0f) (x + 11.0f, y + 2.0f) th.TextMuted ]
-        let writing (f: Field) (fid: string) (buf: TextBuf) =
+        let writing (w: float32) (f: Field) (fid: string) (buf: TextBuf) =
             TextField.viewEditing ui fid f.Label (fun t -> p.OnState { p.State with Editing = Some(f.Id, TextBuf.create t) })
                 (fun i extend -> p.OnState { p.State with Editing = Some(f.Id, TextBuf.moveTo i extend buf) })
-                { Value = buf.Text; Placeholder = f.Hint; Width = p.Width; Height = 0.0f; Caret = buf.Caret; Anchor = buf.Anchor; Active = true }
-        let control (f: Field) : Scene * Scene =
+                { Value = buf.Text; Placeholder = f.Hint; Width = w; Height = 0.0f; Caret = buf.Caret; Anchor = buf.Anchor; Active = true }
+        // a month needs a width of its own
+        let monthWidth (w: float32) = min p.Width (max w 280.0f)
+        let month (w: float32) (fid: string) (f: Field) = calendar ui fid { p with Width = monthWidth w } f
+        let control (w: float32) (f: Field) : Scene * Scene =
             let fid = id + "/" + f.Id
             match f.Kind with
             | ReadOnly ->
                 Semantic(Semantics.create fid SemanticRoles.staticText (f.Label + ": " + f.Value),
-                         Group [ Scene.translate 0.0f textY (Text(Ui.ellipsis ui th.FontSize p.Width (if f.Value = "" then "—" else f.Value), Ui.textStyle ui th.FontSize th.Text)) ]), Empty
+                         Group [ Scene.translate 0.0f textY (Text(Ui.ellipsis ui th.FontSize w (if f.Value = "" then "—" else f.Value), Ui.textStyle ui th.FontSize th.Text)) ]), Empty
             | Flag ->
-                Toggle.view ui fid (if f.Value = "Yes" then "Yes" else "No") (f.Value = "Yes") (fun v -> settle start; p.OnCommit f.Id (if v then "Yes" else "No")), Empty
+                Toggle.view ui fid (if f.Value = "Yes" then "Yes" else "No") (f.Value = "Yes") (fun v -> settle fresh; p.OnCommit f.Id (if v then "Yes" else "No")), Empty
             | Pick ->
-                button fid f.Label Role.Button (fun () -> settle start; p.OnPick f.Id) (box fid (if f.Value = "" then "Choose…" else f.Value) (f.Value = "") chevron) f.Value, Empty
+                button fid f.Label Role.Button (fun () -> settle fresh; p.OnPick f.Id) (box w fid (if f.Value = "" then "Choose…" else f.Value) (f.Value = "") (chevron w)) f.Value, Empty
             | Choice options ->
                 let opened = p.State.Open = Some f.Id
-                let toggle () = settle { start with Open = (if opened then None else Some f.Id) }
+                let toggle () = settle { fresh with Open = (if opened then None else Some f.Id) }
                 // the arrows turn the choice where it stands, as they do in a select of the platform
                 let turn (by: int) () =
                     let at = options |> List.tryFindIndex (fun o -> o = f.Value) |> Option.defaultValue (if by > 0 then -1 else options.Length)
@@ -214,7 +230,7 @@ module Form =
                     | _ -> ()
                 let head =
                     Ui.semantic ui fid Role.ComboBox f.Label (fun x -> { x with Value = f.Value }) act
-                        (Ui.interactive ui fid toggle (box fid (if f.Value = "" then "—" else f.Value) (f.Value = "") chevron))
+                        (Ui.interactive ui fid toggle (box w fid (if f.Value = "" then "—" else f.Value) (f.Value = "") (chevron w)))
                 let list =
                     if not opened then Empty
                     else
@@ -223,53 +239,86 @@ module Form =
                                 let rid = fid + "/" + string i
                                 let hot = Ui.isHover ui rid
                                 let pick () =
-                                    p.OnState start
+                                    p.OnState fresh
                                     p.OnCommit f.Id o
                                 let row =
-                                    Group [ rectangle { bounds 0.0f 0.0f (p.Width - 8.0f) optionHeight; radius 6.0f; fill (if hot then th.Accent elif o = f.Value then th.SurfaceRaised else Color.Transparent) }
+                                    Group [ rectangle { bounds 0.0f 0.0f (w - 8.0f) optionHeight; radius 6.0f; fill (if hot then th.Accent elif o = f.Value then th.SurfaceRaised else Color.Transparent) }
                                             Scene.translate 10.0f 6.0f (Text((if o = "" then "—" else o), Ui.textStyle ui th.FontSize (if hot then th.OnAccent else th.Text))) ]
                                 Scene.translate 4.0f (4.0f + float32 i * optionHeight) (button rid o Role.Option pick row ""))
                         let height = float32 options.Length * optionHeight + 8.0f
                         Semantic(Semantics.create (fid + "/list") Role.ListBox f.Label,
-                                 Group [ rectangle { bounds 0.0f 0.0f p.Width height; radius th.Radius; fill th.Surface; stroke th.Control 1.0f; shadow 0 10 24 (rgba 0 0 0 130) }
+                                 Group [ rectangle { bounds 0.0f 0.0f w height; radius th.Radius; fill th.Surface; stroke th.Control 1.0f; shadow 0 10 24 (rgba 0 0 0 130) }
                                          Group rows ])
                 head, list
             | Line ->
                 match p.State.Editing with
-                | Some(at, buf) when at = f.Id -> writing f fid buf, Empty
+                | Some(at, buf) when at = f.Id -> writing w f fid buf, Empty
                 | _ ->
-                    let press () = settle (edit f)
-                    Cursor(CursorKind.Text, button fid f.Label Role.TextBox press (box fid f.Value false Empty) f.Value), Empty
+                    let press () = settle (writeNext f)
+                    Cursor(CursorKind.Text, button fid f.Label Role.TextBox press (box w fid f.Value false Empty) f.Value), Empty
             | Day today ->
                 let opened = p.State.Open = Some f.Id
                 match p.State.Editing with
-                | Some(at, buf) when at = f.Id -> writing f fid buf, calendar ui fid p f today (Dates.tryParse buf.Text)
+                | Some(at, buf) when at = f.Id -> writing w f fid buf, month w fid f today (Dates.tryParse buf.Text)
                 | _ ->
                     // the first press opens the calendar (no screen keyboard), a second one writes
-                    let press () = settle (if opened then edit f else { start with Open = Some f.Id })
+                    let press () = settle (if opened then writeNext f else { fresh with Open = Some f.Id })
                     let chosen = Dates.tryParse f.Value
                     let text = match chosen with Some d -> Dates.long d | None -> (if f.Value = "" then "Choose a date" else f.Value)
-                    button fid f.Label Role.TextBox press (box fid text (f.Value = "") leaf) f.Value,
-                    (if opened then calendar ui fid p f today chosen else Empty)
-        // the fields are placed from the top; an open list is drawn last, over what is below it
-        let placed, overlay, bottom =
-            p.Fields |> List.fold (fun (placed, overlay, y) (f: Field) ->
-                let drawn, list = control f
-                let note = if f.Error <> "" then f.Error elif written f.Kind && (p.State.Editing |> Option.map fst) = Some f.Id then f.Hint else ""
-                let noteHeight = if note = "" then 0.0f else 18.0f
-                let row =
-                    Group [ Scene.translate 0.0f y (Text(f.Label, Ui.textStyle ui small th.TextMuted))
-                            Scene.translate 0.0f (y + 19.0f) drawn
-                            (if note = "" then Empty
-                             else Scene.translate 0.0f (y + 22.0f + h) (Text(Ui.ellipsis ui small p.Width note, Ui.textStyle ui small (if f.Error <> "" then Shell.toneAccent th Shell.Alert else th.TextMuted)))) ]
-                let overlay = match list with Empty -> overlay | _ -> Scene.translate 0.0f (y + 19.0f + h + 4.0f) list
-                row :: placed, overlay, y + 19.0f + h + noteHeight + 12.0f) ([], Empty, 0.0f)
-        // the room under the last field holds an open list, so that a scrolled form can reach all of it
-        let room =
-            match p.State.Open |> Option.bind (fun o -> p.Fields |> List.tryFind (fun f -> f.Id = o)) with
-            | Some { Kind = Choice options } -> float32 options.Length * optionHeight + 12.0f
-            | Some { Kind = Day _ } -> calendarHeight h + 4.0f
+                    button fid f.Label Role.TextBox press (box w fid text (f.Value = "") (leaf w)) f.Value,
+                    (if opened then month w fid f today chosen else Empty)
+        // The fields go into columns as the width holds them, one by one: a heading and a value that does not fit its column begin a row of their own.
+        let gap = 14.0f
+        let columns = max 1 (min 3 (int ((p.Width + gap) / (11.5f * th.FontSize + gap))))
+        let column = (p.Width - gap * float32 (columns - 1)) / float32 columns
+        let listHeight (f: Field) =
+            match f.Kind with
+            | Choice options when p.State.Open = Some f.Id -> float32 options.Length * optionHeight + 8.0f
+            | Day _ when p.State.Open = Some f.Id -> calendarHeight h
             | _ -> 0.0f
-        Group [ rectangle { bounds 0.0f 0.0f p.Width (bottom + room); fill Color.Transparent }
+        // placed (newest first), the open list and where it ends, the next column, the row's top and height, the heading still to be said
+        let placed, overlay, below, _, top, rowHeight, _ =
+            p.Fields |> List.fold (fun (placed, overlay, below: float32, col: int, y: float32, high: float32, heading: string) (f: Field) ->
+                let heading = if f.Heading <> "" then f.Heading else heading
+                if not (shown p.State f) then placed, overlay, below, col, y, high, heading
+                else
+                    let span = if columns > 1 && Ui.textWidth ui th.FontSize f.Value > column - 44.0f then columns else 1
+                    let col, y, high = if col > 0 && (heading <> "" || col + span > columns) then 0, y + high, 0.0f else col, y, high
+                    let placed, y =
+                        if heading = "" then placed, y
+                        else
+                            let title = Semantic(Semantics.create (id + "/section/" + f.Id) (Role.Heading 3) heading, Text(heading, Ui.textStyle ui th.FontSize th.Text))
+                            Scene.translate 0.0f (y + 6.0f) title :: placed, y + 6.0f + th.FontSize * 1.2f + 12.0f
+                    let x = float32 col * (column + gap)
+                    let w = column * float32 span + gap * float32 (span - 1)
+                    let drawn, list = control w f
+                    let note = if f.Error <> "" then f.Error elif written f.Kind && (p.State.Editing |> Option.map fst) = Some f.Id then f.Hint else ""
+                    let noteHeight = if note = "" then 0.0f else 18.0f
+                    let cell =
+                        Group [ Text(Ui.ellipsis ui small w f.Label, Ui.textStyle ui small th.TextMuted)
+                                Scene.translate 0.0f 19.0f drawn
+                                (if note = "" then Empty
+                                 else Scene.translate 0.0f (22.0f + h) (Text(Ui.ellipsis ui small w note, Ui.textStyle ui small (if f.Error <> "" then Shell.toneAccent th Shell.Alert else th.TextMuted)))) ]
+                    let overlay, below =
+                        match list with
+                        | Empty -> overlay, below
+                        | _ ->
+                            // a month is wider than a column and stays inside the form
+                            let left = match f.Kind with Day _ -> min x (p.Width - monthWidth w) | _ -> x
+                            Scene.translate left (y + 19.0f + h + 4.0f) list, y + 19.0f + h + 4.0f + listHeight f
+                    Scene.translate x y cell :: placed, overlay, below, col + span, y, max high (19.0f + h + noteHeight + 12.0f), "") ([], Empty, 0.0f, 0, 0.0f, 0.0f, "")
+        let bottom = top + rowHeight
+        let hidden = p.Fields |> List.filter (fun f -> not (shown p.State f)) |> List.length
+        let more, bottom =
+            if hidden = 0 && not (p.State.More && p.Fields |> List.exists (fun f -> f.More)) then Empty, bottom
+            else
+                let text = if p.State.More then "Less" else "More (" + string hidden + ")"
+                let button =
+                    Button.view ui (id + "/more")
+                        { Button.make text (fun () -> settle { fresh with More = not p.State.More }) with Variant = Button.Ghost; Width = ValueSome p.Width }
+                Scene.translate 0.0f bottom button, bottom + h + 8.0f
+        // the room under the last field holds an open list, so that a scrolled form can reach all of it
+        Group [ rectangle { bounds 0.0f 0.0f p.Width (max bottom (below + 4.0f)); fill Color.Transparent }
                 Group (List.rev placed)
+                more
                 overlay ]

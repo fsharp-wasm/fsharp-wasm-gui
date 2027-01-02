@@ -4,6 +4,7 @@
 
 ## [Unreleased]
 
+- 2027-01-02: **A form in sections and columns** (#29): one to three columns by the width (a long value takes the whole row), `Field.Heading` begins a section, `Field.More` fields stand behind "More" (`State.More`).
 - 2027-01-02: **Pictures where people look** (#30): a list card (`Card.Picture`, and `Ink` for its value), a key figure (`Stat.Icon`), the heading of a card (`Panel.titled`) and the lines of what waits (`Notices.viewWith`) take one.
 - 2027-01-02: **`Host.ReducedMotion`** and `ui.State.ReducedMotion` (fsharp-wasm-graphics#29): what a view gives `Tempo.respecting`.
 

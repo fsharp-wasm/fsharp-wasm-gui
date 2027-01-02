@@ -118,6 +118,34 @@ let private form =
             match Form.key fields false "Tab" writing with
             | Form.Commit(_, _, next) -> Expect.equal (next.Editing |> Option.map fst) (Some "note") "the next line, past the choice"
             | _ -> failwith "Tab should commit"
+        testCase "the fields stand in as many columns as the width holds, a long value takes the whole row" <| fun () ->
+            let ui = mkUi ()
+            let line (id: string) (value: string) = Form.field id id Form.Line value
+            let at (width: float32) (all: Form.Field list) =
+                let scene = Form.view ui "f" { Fields = all; State = Form.start; Width = width; OnState = ignore; OnCommit = (fun _ _ -> ()); OnPick = ignore }
+                [ for f in all -> let b = (placed scene ("f/" + f.Id)).Bounds in b.X, b.Y, b.W ]
+            let three = [ line "a" "1"; line "b" "2"; line "c" "3" ]
+            Expect.equal (at 700.0f three |> List.map (fun (_, y, _) -> y) |> List.distinct).Length 1 "side by side on a desk"
+            Expect.equal (at 150.0f three |> List.map (fun (x, _, _) -> x) |> List.distinct) [ 0.0f ] "one under the other where it is narrow"
+            match at 700.0f [ line "a" "1"; line "b" "a sentence that no column of this form could ever hold"; line "c" "3" ] with
+            | [ (_, first, _); (x, second, w); (_, third, _) ] -> Expect.isTrue (x = 0.0f && w = 700.0f && second > first && third > second) "a row of its own"
+            | _ -> failwith "three fields"
+        testCase "the rarely needed stand behind More, which Tab skips, and a section says its name" <| fun () ->
+            let ui = mkUi ()
+            let line (id: string) = Form.field id id Form.Line ""
+            let all = [ line "a"; { line "b" with More = true }; { line "c" with Heading = "Reach" } ]
+            let state = ref Form.start
+            let scene () = Form.view ui "f" { Fields = all; State = state.Value; Width = 300.0f; OnState = (fun s -> state.Value <- s); OnCommit = (fun _ _ -> ()); OnPick = ignore }
+            let ids () = SemanticTree.walk (scene ()) |> Array.map (fun s -> s.Id)
+            Expect.isTrue (not (Array.contains "f/b" (ids ())) && Array.contains "f/section/c" (ids ())) "hidden, and the heading"
+            match Form.key all false "Tab" (Form.edit all.Head) with
+            | Form.Commit(_, _, next) -> Expect.equal (next.Editing |> Option.map fst) (Some "c") "past the hidden one"
+            | _ -> failwith "Tab should commit"
+            (SemanticTree.walk (scene ()) |> Array.find (fun s -> s.Id = "f/more")).Act SemanticAction.Activate
+            Expect.isTrue (state.Value.More && Array.contains "f/b" (ids ())) "shown"
+            match Form.key all false "Enter" { Form.edit all.Head with More = true } with
+            | Form.Commit(_, _, next) -> Expect.isTrue next.More "and stays shown"
+            | _ -> failwith "Enter should commit"
         testCase "the fields are reported with their names and values" <| fun () ->
             let ui = mkUi ()
             let scene = Form.view ui "f" { Fields = fields; State = { Form.start with Open = Some "grade" }; Width = 300.0f; OnState = ignore; OnCommit = (fun _ _ -> ()); OnPick = ignore }
