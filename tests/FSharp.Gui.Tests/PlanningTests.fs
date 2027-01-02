@@ -124,7 +124,11 @@ let private sheet =
             left ui 0.0f (ValueSome content) |> ignore
             Expect.equal (left ui 50.0f (ValueSome content), left ui 100.0f (ValueSome content)) (Some 850.0f, Some 700.0f) "half in, then in"
             left ui 100.0f ValueNone |> ignore
-            Expect.equal (left ui 150.0f ValueNone, left ui 200.0f ValueNone) (Some 850.0f, None) "half out, then gone"
+            let drawn (time: float32) =
+                match SlideSheet.view { ui with Time = time } window state p ValueNone with
+                | Empty -> false
+                | scene -> Expect.equal (SemanticTree.walk scene).Length 0 "a picture only"; true
+            Expect.equal (drawn 150.0f, drawn 200.0f) (true, false) "half out still drawn, then gone"
             let still = { ui with State = { ui.State with ReducedMotion = true } }
             Expect.equal (left still 300.0f (ValueSome content), left still 300.0f ValueNone) (Some 700.0f, None) "at once"
     ]

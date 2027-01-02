@@ -56,15 +56,13 @@ module SlideSheet =
             Empty
         else
             let away = p.Size * (1.0f - shown)
-            let x, y, w, h =
+            let x, y =
                 match p.Edge with
-                | Right -> window.X - p.Size + away, 0.0f, p.Size, window.Y
-                | Bottom -> 0.0f, window.Y - p.Size + away, window.X, p.Size
-            // what leaves is no longer to be pressed
-            let cover =
-                if content.IsSome then Empty
-                else Reactive((fun _ -> true), rectangle { bounds 0.0f 0.0f w h; fill Color.Transparent })
-            Ease.frames state.Motion (Clip(Rect.create 0.0f 0.0f window.X window.Y, shift x y (Group [ state.Held; cover ])))
+                | Right -> window.X - p.Size + away, 0.0f
+                | Bottom -> 0.0f, window.Y - p.Size + away
+            // what leaves is a picture of what was: neither the pointer, the keys nor a screen reader find anything in it
+            let drawn = if content.IsSome then state.Held else Scene.inert state.Held
+            Ease.frames state.Motion (Clip(Rect.create 0.0f 0.0f window.X window.Y, shift x y drawn))
 
 /// The keys of an application, read from its commands: one sheet in two columns.
 module Shortcuts =
