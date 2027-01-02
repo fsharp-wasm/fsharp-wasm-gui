@@ -250,6 +250,18 @@ let private frameParts =
             let scene = EmptyState.view ui 320.0f 600.0f { Picture = Empty; PictureSize = 40.0f; Title = "Teach"; About = "Records."; Actions = actions }
             let placed = SemanticTree.collect (resolved scene) |> Array.filter (fun n -> n.Info.Role = Role.Button)
             Expect.equal (placed.Length, placed |> Array.filter (fun n -> n.Bounds.X >= 0.0f && n.Bounds.X + n.Bounds.W <= 320.0f) |> Array.length) (3, 3) "none cut off"
+        testCase "an application draws its own navigation where the list of items stands" <| fun () ->
+            let ui = mkUi ()
+            let own (w: float32) = Button.view ui "own" (Button.make (string w) ignore), 1000.0f
+            let item : Shell.NavItem = { Id = "a"; Title = "A"; Icon = Empty; Hint = ""; Badge = None }
+            let frame = { Shell.make "App" [ item ] "a" ignore with Nav = Some own }
+            let has (window: Vec2) (f: Shell.Frame) =
+                let ids = SemanticTree.walk (Shell.view ui "s" f window Empty) |> Array.map (fun s -> s.Id)
+                Array.contains "own" ids, Array.contains "s/nav/a" ids
+            let wide, phone = Vec2.create 1400.0f 800.0f, Vec2.create 390.0f 800.0f
+            Expect.equal (has wide frame) (true, false) "beside the page"
+            Expect.equal (has wide { frame with Collapsed = true }) (false, true) "collapsed, the pictures of the items"
+            Expect.equal (has phone { frame with DrawerOpen = true }) (true, false) "in the drawer"
         testCase "notices open what they name, and say how many do not fit" <| fun () ->
             let ui = mkUi ()
             let opened = ref ""

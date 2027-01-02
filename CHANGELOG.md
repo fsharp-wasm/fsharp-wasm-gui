@@ -4,6 +4,7 @@
 
 ## [Unreleased]
 
+- 2027-01-02: **`Shell.Frame.Nav`**: an application draws its own navigation (a `Tree` with its faces) where the list of items stood, in the sidebar and in the drawer (#21).
 - 2027-01-02: **Nothing a phone has to say or press is cut off**: the actions of `EmptyState` go on in the next line, and what an account dialog says is wrapped; its buttons stand inside it at the height a finger needs (#30).
 - 2027-01-02: **`Tempo`** (`FSharp.Gui.Brand`): the motion durations and curves of the design tokens as scene transitions (`fast`, `change`, `enter`, `leave`), and `respecting` for a
   person who asked for less motion (fsharp-wasm-graphics#29; `Ease` of the scene graph steps them, from the next graphics release).

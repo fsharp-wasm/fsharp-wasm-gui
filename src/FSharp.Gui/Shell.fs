@@ -43,6 +43,9 @@ module Shell =
           OnSelect: string -> unit
           /// Only the pictures of the items, and their badges as dots: the page gets the room.
           Collapsed: bool
+          /// The application's own navigation (a `Tree`, say) in the place of the list of items, asked for at a width: the scene and its height.  The shell scrolls it, beside the page and in
+          /// the drawer; the application closes the drawer when its choice is made.  A collapsed navigation and the bar of a phone keep the items.
+          Nav: (float32 -> Scene * float32) option
           /// A strip under the header, over the navigation too; `Empty` for none.
           Banner: Scene
           BannerHeight: float32
@@ -68,7 +71,7 @@ module Shell =
 
     let make (title: string) (items: NavItem list) (selected: string) (onSelect: string -> unit) : Frame =
         { Title = title; Subtitle = ""; Brand = Empty; Header = []; Items = items; Selected = selected; OnSelect = onSelect
-          Collapsed = false; Banner = Empty; BannerHeight = 0.0f; Left = []; Right = []; Announce = ""; TabBar = false; Tabs = []; DrawerOpen = false; OnDrawer = ignore; Headings = []; Scroll = 0.0f; OnScroll = ignore }
+          Collapsed = false; Nav = None; Banner = Empty; BannerHeight = 0.0f; Left = []; Right = []; Announce = ""; TabBar = false; Tabs = []; DrawerOpen = false; OnDrawer = ignore; Headings = []; Scroll = 0.0f; OnScroll = ignore }
 
     let headerHeight : float32 = 52.0f
     let statusHeight : float32 = 28.0f
@@ -302,7 +305,8 @@ module Shell =
         let th = ui.Theme
         let ids = f.Items |> List.map (fun i -> i.Id)
         let tops = fst (offsets f)
-        let most = maxScroll f height
+        let own = match f.Nav with Some draw when not f.Collapsed -> Some(draw w) | _ -> None
+        let most = match own with Some(_, high) -> max 0.0f (high + 24.0f - height) | None -> maxScroll f height
         let scroll = Scalar.clamp 0.0f most f.Scroll
         let px = th.FontSize - 3.0f
         let items = List.mapi2 (fun i (item: NavItem) top -> shift 0.0f top (navItem ui id f w ids i item)) f.Items tops
@@ -321,7 +325,7 @@ module Shell =
                 rectangle { bounds (w - 5.0f) ((height - h) * (scroll / most)) 3.0f h; radius 1.5f; fill (Color.withAlpha 0.45f th.TextMuted) }
         let body =
             Group [ rectangle { bounds 0.0f 0.0f w height; fill th.Surface }
-                    Clip(Rect.create 0.0f 0.0f w height, shift 0.0f (-scroll) (Group (headings @ items)))
+                    Clip(Rect.create 0.0f 0.0f w height, shift 0.0f (-scroll) (match own with Some(scene, _) -> shift 0.0f 12.0f scene | None -> Group(headings @ items)))
                     thumb
                     rectangle { bounds (w - 1.0f) 0.0f 1.0f height; fill th.Border } ]
         let wheel =
@@ -334,7 +338,7 @@ module Shell =
             | SemanticAction.SetValue at -> f.OnScroll (Scalar.clamp 0.0f most at)
             | _ -> ()
         // the list says how far it is scrolled, so that the item the keyboard is on is brought into view
-        Semantic({ Semantics.create (id + "/nav") Role.TabList "Areas" with Now = scroll; Min = 0.0f; Max = most; Act = act }, wheel)
+        Semantic({ Semantics.create (id + "/nav") (if own.IsSome then Role.Region else Role.TabList) "Areas" with Now = scroll; Min = 0.0f; Max = most; Act = act }, wheel)
 
     let private status (ui: Ui<'m>) (id: string) (f: Frame) (width: float32) : Scene =
         let th = ui.Theme
