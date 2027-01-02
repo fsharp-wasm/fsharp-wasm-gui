@@ -1,27 +1,47 @@
 # Changelog
 
-## Unreleased
+*The sections per release were cut on 2027-01-02 from one long `Unreleased`: an entry stands under the first release whose `CHANGELOG.md` already contained it; a release that wrote nothing has no section.  The dates are those of the tagged commit.  From 0.2.10 on the section is cut when the release is made (AGENTS.md of the compiler, 7).*
+
+## [Unreleased]
+
+## [0.2.10-preview] - 2027-01-02
 
 - 2027-01-01: **`FSharp.Gui.Screen`** (new satellite): a screen that a person authors, as data: `Info.Element`s of the kinds `ui.button label heading toggle check slider text progress card divider box icon` drawn by `Screen.view` with the widgets of the toolkit; ids derived from the scope and the node id (`Screen.id`); events named, bound by the program (`Bind`); kinds added to `Screen.standard` by the application. Step 1 of docs/widget-graph.md; first consumer the widget editor, whose frames it equals byte for byte (fsharp-wasm-ide).
 - 2027-01-01: **`Host.ofCore`**: a host over a program of the one Elmish loop (`FSharp.Wasm.Elmish`, core docs/elmish.md): the update returns its commands, `perform` carries them out once the message is settled (new `Host.Settled`). `Program` and `Ui<'Msg>` are unchanged (`area`, #20). `FSharp.Gui` now references `FSharp.Wasm.Elmish`.
+
+## [0.2.8-preview] - 2027-01-01
+
 - 2027-01-01: **diagrams in the preview** (`::: diagram`): arranged by `FSharp.Graphics.Diagrams.Layered` through `DocumentDiagram.arrange`, which is also what `PdfWrite.renderArranged` takes. `Decoration` has a case more (`Arrow`); `FSharp.Gui.Document` needs `FSharp.Graphics.Diagrams`.
 - 2026-12-31: **the preview draws a document as paper does**: pictures and links to headings, the layout of `FSharp.Wasm.Info.Flow`, and columns and boxes (rectangle, round, ellipse, diamond). `Decoration` has two cases more (`Picture`, `Figure`); needs the core and graphics of the next platform release.
+
+## [0.2.7-preview] - 2026-12-30
+
 - 2026-12-29: **accounts on a phone**: where the buttons leave the name no room they stand below it (`AccountViews.people`, `.space`); `peopleHeightAt` and `spaceHeightAt` say how high that is.
+
+## [0.2.6-preview] - 2026-12-29
+
 - 2026-12-29: **Enter and Space stay with the application in a text box that is written** (#15): since the keyboard change of 0.2.5-preview every focused text box took them, so a field could not be ended, a space not typed and a line of the code editor not broken without `rootClaiming`. Only a box that is shown and not yet written (`Ui.closed`: a form's field, `TextField.viewLine` without the focus) is opened by them.
+
+## [0.2.5-preview] - 2026-12-29
+
 - 2026-12-28: **keyboard**: Enter opens a text field that is only read; Up and Down walk tabs, lists and scroll regions in reading order, and the focus goes with the chosen tab or page; a form's choice turns under the arrows; what the focus moves to is scrolled into view (`Host`, with `SemanticNode.Laid` of fsharp-wasm-graphics), in the navigation too; the "+" of a board's columns are one stop of Tab and the arrows walk them.
 - 2026-12-28: a grid's square headers no longer stick out of its rounded corners; a scroll region no longer cuts the outline of a widget at its edge.
 - 2026-12-28: `TextField.viewSecret`: a password field with a Show/Hide button; the account forms use it (`AccountForm.Revealed`).
 - 2026-12-28: `Form.Day`: a date field with a calendar (paged by months and years, today framed, Today and Clear) that still takes a typed date.  `Form.State` names the new field `Month`.
 - 2026-12-28: `Shell.Frame.Tabs`: on a phone with `TabBar`, the named items are the tabs and every other one is behind a last tab "More", which opens the drawer above the bar (its badges counted on the tab).  A record built without `Shell.make` names the new field.
 - 2026-12-28: `Grid`: a cell, row label, column header or corner whose text does not fit is cut at a character and ends with an ellipsis; it was wrapped and clipped, so a name lost its last word without a sign (found in a school's register on a phone).
+
+## [0.2.3-preview] - 2026-12-26
+
 - 2026-12-26: **no submodules**: fsharp-wasm-core, fsharp-wasm-graphics, GlyphAura and Wasmecto are packages at one version (`FwVersion`), the compiler is the .NET tool of `.config/dotnet-tools.json`, `build/pack.sh` packs a release at its own version, and the release workflow's dry run packs the layers below itself.  CI builds `pinned` (main) and `latest` (develop; `tools/fw/latest.sh` of fsharp-wasm-core).
 - 2026-12-25: `FSharp.Gui.Accounts`, a project of its own: the forms of sign-in and accounts, the card of a space, the people and the audit log over `FSharp.Wasm.Accounts`; `TextField.viewLine`, a line written by keys alone, which may be a secret.
 - 2026-12-25: `FSharp.Gui.Qr`, a project of its own: `QrView.view`, a QR code on the screen (the core moves to the commit that has `FSharp.Wasm.Qr`).
 - 2026-12-25: **for document applications**: `FSharp.Gui.Document` (any `FSharp.Wasm.Info` document set on a page, with source positions), `FSharp.Gui.Review` (comments column, revision dialog,
   export page), `FSharp.Gui.Markdown` (now the source colours only: `MarkdownView`/`MarkdownPage` are `DocumentView`/`DocumentPage`, fed by `FSharp.Wasm.Info.Markdown`); `CodeEditor`, `SplitPane`, `Dialog`, `Shortcuts`, `DocumentList`, `Editing`, `Button.wrap`, `Toast.pill` and `Toast.Timer`, `Latest`.
 
-- 2026-12-25: **packages**: `build/pack.sh` packs `FSharp.Gui`, `FSharp.Gui.Charts` and `FSharp.Gui.Brand` (every project that says IsPackable), `build/smoke-pack.sh` restores them in a new project, and `.github/workflows/release.yml` pushes them to nuget.org (dry run without a version; a push waits until the layers below are there at the same version).  Measured: packed from the pinned layers and restored into an empty packages folder, 2026-12-25; nothing published.
+## [0.2.0-preview] - 2026-12-25 (and every entry before it)
 
+- 2026-12-25: **packages**: `build/pack.sh` packs `FSharp.Gui`, `FSharp.Gui.Charts` and `FSharp.Gui.Brand` (every project that says IsPackable), `build/smoke-pack.sh` restores them in a new project, and `.github/workflows/release.yml` pushes them to nuget.org (dry run without a version; a push waits until the layers below are there at the same version).  Measured: packed from the pinned layers and restored into an empty packages folder, 2026-12-25; nothing published.
 - 2026-12-24: `Toolbar.tooltip`, the name and the key of the tool under the pointer, held inside the window.
 - 2026-12-04: the repository starts with the widgets of fsharp-wasm-graphics (`FSharp.Graphics.Widgets`, now `FSharp.Gui`), so that the scene graph stays independent of them. The suites
   (11 sections, 178 checks under the former harness) run under .NET and, with Wasmecto, as WebAssembly GC.
