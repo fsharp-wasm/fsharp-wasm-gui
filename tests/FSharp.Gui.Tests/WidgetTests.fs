@@ -1230,7 +1230,7 @@ let chartTests () =
             let plan = Plot.plan view (Plot.create |> Plot.title "Costs")
             { plan with Pick = Nearest; Target = { plan.Target with Marks = [| tile |] } })
     let chosen = ResizeArray<string>()
-    let shown selected = Chart.figureWith ui dark [] selected None ignore ignore (fun names -> chosen.AddRange names) figure 400.0f 240.0f
+    let shown selected = Chart.figureIn ui dark [] selected None ignore ignore (fun names -> chosen.AddRange names) figure 400.0f 240.0f
     d.Handle(shown [], PointerDown(Vec2.create 60.0f 40.0f, 0)) |> ignore
     d.Handle(shown [], PointerDown(Vec2.create 300.0f 200.0f, 0)) |> ignore
     check "charts: a press on a mark of a figure tells its names, a press beside it nothing" (List.ofSeq chosen = [ "Rent" ])

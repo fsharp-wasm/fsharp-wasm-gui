@@ -7,8 +7,8 @@
 - 2027-01-02: **`EmptyState` wraps what it says** instead of cutting it to one line (at 390 px on every empty page); `Fit` moved to `Ui.fs`, its name and use unchanged (#30, part 1).
 
 - 2027-01-02: **a block with an `embed` is set anew** (`DocumentPage`): it was kept by its source lines, which stay the same when what it shows changes.
-- 2027-01-02: **the chart widgets measure with the page's text engine**: the labels of the axes are set by the engine that draws them (fsharp-wasm-graphics#28).  `Chart.viewWith` and
-  `Chart.figureWith` take the `Ui` first.
+- 2027-01-02: **the chart widgets measure with the page's text engine**: the labels of the axes are set by the engine that draws them (fsharp-wasm-graphics#28).  `Chart.viewIn` and
+  `Chart.figureIn` are given the `Ui`; `viewWith` and `figureWith` stay as they were and measure by an estimate.
 - 2027-01-02: **a navigation item of the `Shell` is a target over its whole row** (44 px): only the mark drawn in it answered, 40 px with 4 px of nothing between two items.
 
 ## [0.2.10-preview] - 2027-01-02
