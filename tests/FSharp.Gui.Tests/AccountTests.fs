@@ -53,6 +53,16 @@ let suites : Test list =
             (button ()).Act SemanticAction.Activate
             Expect.isFalse state.Value.Revealed "hidden again"
     
+        testCase "what a dialog says is said whole, and the fields stand below it" <| fun () ->
+            let ui = { Theme = Theme.dark; Text = TextEngine.approximate; State = UiState.empty; Time = 0.0f; Lift = id; Send = ignore<UiMsg> }
+            let about = "Invented people; accounts: director, teacher, bursar, and all of them get the password you choose here."
+            let scene about =
+                AccountViews.form ui (Vec2.create 390.0f 844.0f) { Title = "Try it"; About = [ about ]; Action = "Open" } (form ()) ignore ignore None
+            let said = FSharp.Gui.Tests.WidgetTests.drawnTexts (scene about) |> List.filter (fun s -> about.Contains s && s.Contains " ")
+            Expect.equal (String.concat " " said) about "in as many lines as it needs"
+            let top (s: Scene) =
+                (SemanticTree.collect (Resolve.resolve TextEngine.approximate 10000.0f s) |> Array.find (fun n -> n.Info.Id = "dialog-name")).Bounds.Y
+            Expect.isTrue (top (scene about) > top (scene "Short.")) "and the fields stand below all of it"
         testCase "on a phone the buttons of a person stand below the name, and the heights say so" <| fun () ->
             let ui = { Theme = Theme.touch Theme.dark; Text = TextEngine.approximate; State = UiState.empty; Time = 0.0f; Lift = id; Send = ignore<UiMsg> }
             let account login : Account<string> = { Login = login; Name = "Chileshe " + login; Role = "Teacher"; Link = ""; Disabled = false; Temporary = false; Version = 0; Verifier = ""; Keyring = "" }

@@ -4,6 +4,7 @@
 
 ## [Unreleased]
 
+- 2027-01-02: **Nothing a phone has to say or press is cut off**: the actions of `EmptyState` go on in the next line, and what an account dialog says is wrapped (#30).
 - 2027-01-02: **`Tempo`** (`FSharp.Gui.Brand`): the motion durations and curves of the design tokens as scene transitions (`fast`, `change`, `enter`, `leave`), and `respecting` for a
   person who asked for less motion (fsharp-wasm-graphics#29; `Ease` of the scene graph steps them, from the next graphics release).
 - 2027-01-02: **`CellEdit`: a table is written where it is read**: one flow over `Grid` (open, F2, typing, Enter, Tab, arrows, Escape, a press elsewhere), one write a change and none without one; from the two copies of teach and accounting (#28).

@@ -143,14 +143,27 @@ module EmptyState =
         let line (size: float32) (color: Color) (y: float32) (s: string) =
             let s = Ui.ellipsis ui size width s
             Scene.translate (mid (Ui.textWidth ui size s)) y (Text(s, Ui.textStyle ui size color))
-        let row, rowWidth = Button.row ui p.Actions
+        // the actions side by side while there is room, then in the next line (a phone): each line centred
+        let room = width - 24.0f
+        let rows =
+            p.Actions
+            |> List.fold (fun (rows: (string * Button.Props) list list, used: float32) (id, b) ->
+                let w = Button.width ui b
+                match rows with
+                | row :: rest when used + th.Gap + w <= room -> (row @ [ id, b ]) :: rest, used + th.Gap + w
+                | _ -> [ id, b ] :: rows, w) ([], 0.0f)
+            |> fst
+            |> List.rev
         let y = max 8.0f (height * 0.5f - 90.0f)
         let about = Fit.lines ui th.FontSize (min 440.0f (max 0.0f (width - 32.0f))) p.About
         let step = th.FontSize * 1.4f
         Group [ Scene.translate (mid p.PictureSize) y p.Picture
                 line big th.Text (y + p.PictureSize + 16.0f) p.Title
                 Group(about |> List.mapi (fun i s -> line th.FontSize th.TextMuted (y + p.PictureSize + 46.0f + float32 i * step) s))
-                Scene.translate (mid rowWidth) (y + p.PictureSize + 82.0f + float32 (about.Length - 1) * step) row ]
+                Scene.translate 0.0f (y + p.PictureSize + 82.0f + float32 (about.Length - 1) * step)
+                    (Group(rows |> List.mapi (fun i actions ->
+                        let row, rowWidth = Button.row ui actions
+                        Scene.translate (mid rowWidth) (float32 i * (th.ControlHeight + th.Gap)) row))) ]
 
 /// What waits for somebody, one line each, the most pressing first: a dot of its tone, what it is, and why it is there.  A line is a button.
 module Notices =

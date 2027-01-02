@@ -36,10 +36,11 @@ module AccountViews =
         let th = ui.Theme
         let w = min 460.0f (window.X - 24.0f)
         let row' = th.ControlHeight + 30.0f
-        let top = 62.0f + float32 words.About.Length * 19.0f
+        let inner = w - 40.0f
+        let about = words.About |> List.collect (Fit.lines ui (th.FontSize - 1.0f) inner)
+        let top = 62.0f + float32 about.Length * 19.0f
         let h = top + float32 state.Inputs.Length * row' + 80.0f
         let x, y = (window.X - w) * 0.5f, max 8.0f ((window.Y - h) * 0.4f)
-        let inner = w - 40.0f
         let fields =
             state.Inputs |> List.mapi (fun i input ->
                 let focus () = change { state with Focus = i }
@@ -71,7 +72,7 @@ module AccountViews =
                     (Semantic(Semantics.create "dialog" Role.Region words.Title,
                               Group [ rectangle { bounds 0.0f 0.0f w h; radius 14.0f; fill th.Surface; stroke th.Border 1.0f; shadow 0 18 48 (rgba 0 0 0 190) }
                                       Scene.translate 20.0f 18.0f (line ui (th.FontSize + 4.0f) th.Text inner words.Title)
-                                      Group(words.About |> List.mapi (fun i s -> Scene.translate 20.0f (50.0f + float32 i * 19.0f) (line ui (th.FontSize - 1.0f) th.TextMuted inner s)))
+                                      Group(about |> List.mapi (fun i s -> Scene.translate 20.0f (50.0f + float32 i * 19.0f) (line ui (th.FontSize - 1.0f) th.TextMuted inner s)))
                                       Scene.translate 20.0f top (Group fields)
                                       Scene.translate 20.0f (h - 76.0f) (line ui (th.FontSize - 1.0f) (Shell.toneAccent th Shell.Warn) inner state.Error)
                                       Scene.translate (w - 20.0f - rowWidth) (h - 50.0f) row ])) ]

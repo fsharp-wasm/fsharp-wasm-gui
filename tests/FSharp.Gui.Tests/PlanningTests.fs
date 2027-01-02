@@ -243,6 +243,13 @@ let private frameParts =
             let scene = CellEdit.editor ui "cell-edit" "Name" (fun n -> now.Value <- n.Buf.Text) s 120.0f 44.0f
             (find "cell-edit" scene).Act(SemanticAction.SetText "Phiri")
             Expect.equal (now.Value, (size scene).H) ("Phiri", 44.0f) "written by the platform too"
+        testCase "buttons that do not fit side by side go on in the next line, all of them in sight" <| fun () ->
+            let ui = mkUi ()
+            let ui = { ui with Theme = Theme.roomy ui.Theme }
+            let actions = [ for id, text in [ "found", "Set up my school"; "join", "Join"; "try", "Sample school" ] -> id, Button.make text ignore ]
+            let scene = EmptyState.view ui 320.0f 600.0f { Picture = Empty; PictureSize = 40.0f; Title = "Teach"; About = "Records."; Actions = actions }
+            let placed = SemanticTree.collect (resolved scene) |> Array.filter (fun n -> n.Info.Role = Role.Button)
+            Expect.equal (placed.Length, placed |> Array.filter (fun n -> n.Bounds.X >= 0.0f && n.Bounds.X + n.Bounds.W <= 320.0f) |> Array.length) (3, 3) "none cut off"
         testCase "notices open what they name, and say how many do not fit" <| fun () ->
             let ui = mkUi ()
             let opened = ref ""
