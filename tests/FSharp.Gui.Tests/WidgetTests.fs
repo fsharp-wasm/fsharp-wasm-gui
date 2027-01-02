@@ -1331,8 +1331,8 @@ let chartTests () =
     d.Handle(shown [], PointerDown(Vec2.create 60.0f 40.0f, 0)) |> ignore
     d.Handle(shown [], PointerDown(Vec2.create 300.0f 200.0f, 0)) |> ignore
     check "charts: a press on a mark of a figure tells its names, a press beside it nothing" (List.ofSeq chosen = [ "Rent" ])
-    // the page's text engine measures the labels: in a face three times as wide, the names of the months no longer stand level
-    let months = Plot.create |> Plot.categories [ "January"; "February"; "March"; "April" ] |> Plot.bars "Pro" [ 4.0; 6.0; 5.0; 7.0 ]
+    // the page's text engine measures the labels: in a face three times as wide, names no longer stand level (months would be thinned instead: a sequence)
+    let regions = Plot.create |> Plot.categories [ "North"; "South"; "East"; "West" ] |> Plot.bars "Pro" [ 4.0; 6.0; 5.0; 7.0 ]
     let wide =
         { new ITextEngine with
             member _.Layout(text, style, _) = { Glyphs = [||]; Width = float32 text.Length * style.SizePx * 1.8f; Height = style.SizePx * style.LineHeight } }
@@ -1342,7 +1342,7 @@ let chartTests () =
         | Group cs -> cs |> List.sumBy turned
         | Transform(_, c) | Clip(_, c) | Semantic(_, c) | Reactive(_, c) | Cursor(_, c) -> turned c
         | _ -> 0
-    let shownIn (ui: Ui<UiMsg>) = turned (Chart.view ui [] None ignore ignore months 400.0f 240.0f)
+    let shownIn (ui: Ui<UiMsg>) = turned (Chart.view ui [] None ignore ignore regions 400.0f 240.0f)
     check "charts: the labels are measured by the text engine of the page" (shownIn ui = 0 && shownIn { ui with Text = wide } = 4)
 
 let propertiesTests () =
