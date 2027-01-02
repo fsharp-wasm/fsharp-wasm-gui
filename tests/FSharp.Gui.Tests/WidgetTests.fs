@@ -1446,6 +1446,8 @@ let hostTests () =
     check "host: what points is told to the state of the pointer, and the scene is out of date" (host.State.Finger = ValueSome true && host.Version = before + 1)
     host.Finger false
     check "host: and a mouse again" (host.State.Finger = ValueSome false)
+    host.ReducedMotion true
+    check "host: less motion is told to the state the views read" host.State.ReducedMotion
 
     // the same program as a core program: a command is asked by the update and carried out by the host's `perform`, and an emit is applied inside the update
     let asked = ResizeArray<string>()

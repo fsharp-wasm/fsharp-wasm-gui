@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+- 2027-01-02: **`Host.ReducedMotion`** and `ui.State.ReducedMotion` (fsharp-wasm-graphics#29): what a view gives `Tempo.respecting`.
+
 ## [0.2.13-preview] - 2027-01-02
 
 ### Added
