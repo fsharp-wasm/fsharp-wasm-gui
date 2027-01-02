@@ -1522,6 +1522,14 @@ let markdownResetTests () =
     for name, lines in edits do
         check ("set again, " + name) (set kept lines 160.0f = set (DocumentPage(TextEngine.approximate)) lines 160.0f)
     check "set again at another width" (set kept doc 90.0f = set (DocumentPage(TextEngine.approximate)) doc 90.0f)
+    // what an embed shows is not in its lines: it is set anew although they read as before
+    let embedding = [| "::: embed of=x"; ":::" |]
+    let words (target: string) =
+        let shown = FSharp.Wasm.Info.EmbedElement.expand (fun _ -> ValueSome(elements (Parser.parseLines [| target |]))) "plan" (elements (Parser.parseLines embedding))
+        kept.Arrange(shown, embedding, 160.0f, 10.0f)
+        kept.Fragments |> Array.map (fun f -> f.Text) |> String.concat ""
+    words "old" |> ignore
+    check "set again, what an embed shows" (words "new" = "new")
 
 /// A picture stands at its size once it is there, its description stands in for it until then; a press on a link to a part says so.
 let pictureTests () =
