@@ -267,7 +267,7 @@ module Form =
                     let text = match chosen with Some d -> Dates.long d | None -> (if f.Value = "" then "Choose a date" else f.Value)
                     button fid f.Label Role.TextBox press (box w fid text (f.Value = "") (leaf w)) f.Value,
                     (if opened then month w fid f today chosen else Empty)
-        // The fields go into columns as the width holds them, one by one: a heading and a value that does not fit its column begin a row of their own.
+        // The fields go into columns as the width holds them, one by one: a field takes as many as its label and value need, and a heading begins a row.
         let gap = 14.0f
         let columns = max 1 (min 3 (int ((p.Width + gap) / (11.5f * th.FontSize + gap))))
         let column = (p.Width - gap * float32 (columns - 1)) / float32 columns
@@ -282,7 +282,9 @@ module Form =
                 let heading = if f.Heading <> "" then f.Heading else heading
                 if not (shown p.State f) then placed, overlay, below, col, y, high, heading
                 else
-                    let span = if columns > 1 && Ui.textWidth ui th.FontSize f.Value > column - 44.0f then columns else 1
+                    // the value stands inside a box that keeps room for its mark
+                    let need = max (Ui.textWidth ui small f.Label) (Ui.textWidth ui th.FontSize f.Value + 44.0f)
+                    let span = max 1 (min columns (int (ceil ((need + gap) / (column + gap)))))
                     let col, y, high = if col > 0 && (heading <> "" || col + span > columns) then 0, y + high, 0.0f else col, y, high
                     let placed, y =
                         if heading = "" then placed, y

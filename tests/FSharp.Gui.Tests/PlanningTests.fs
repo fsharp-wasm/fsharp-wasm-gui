@@ -118,7 +118,7 @@ let private form =
             match Form.key fields false "Tab" writing with
             | Form.Commit(_, _, next) -> Expect.equal (next.Editing |> Option.map fst) (Some "note") "the next line, past the choice"
             | _ -> failwith "Tab should commit"
-        testCase "the fields stand in as many columns as the width holds, a long value takes the whole row" <| fun () ->
+        testCase "the fields stand in as many columns as the width holds, a long label or value takes more of them" <| fun () ->
             let ui = mkUi ()
             let line (id: string) (value: string) = Form.field id id Form.Line value
             let at (width: float32) (all: Form.Field list) =
@@ -127,9 +127,11 @@ let private form =
             let three = [ line "a" "1"; line "b" "2"; line "c" "3" ]
             Expect.equal (at 700.0f three |> List.map (fun (_, y, _) -> y) |> List.distinct).Length 1 "side by side on a desk"
             Expect.equal (at 150.0f three |> List.map (fun (x, _, _) -> x) |> List.distinct) [ 0.0f ] "one under the other where it is narrow"
-            match at 700.0f [ line "a" "1"; line "b" "a sentence that no column of this form could ever hold"; line "c" "3" ] with
-            | [ (_, first, _); (x, second, w); (_, third, _) ] -> Expect.isTrue (x = 0.0f && w = 700.0f && second > first && third > second) "a row of its own"
-            | _ -> failwith "three fields"
+            let long = "a sentence that no column of this form could ever hold"
+            for wide in [ line "b" long; { line "b" "2" with Label = long } ] do
+                match at 700.0f [ line "a" "1"; wide; line "c" "3" ] with
+                | [ (_, first, one); (x, _, w); (_, third, _) ] -> Expect.isTrue (w > 2.0f * one && x + w <= 700.0f && third > first) "more than a column, within the form"
+                | _ -> failwith "three fields"
         testCase "the rarely needed stand behind More, which Tab skips, and a section says its name" <| fun () ->
             let ui = mkUi ()
             let line (id: string) = Form.field id id Form.Line ""
