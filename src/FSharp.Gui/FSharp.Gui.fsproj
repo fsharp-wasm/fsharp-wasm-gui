@@ -23,6 +23,7 @@
     <Compile Include="Tree.fs" />
     <Compile Include="DocumentList.fs" />
     <Compile Include="Grid.fs" />
+    <Compile Include="CellEdit.fs" />
     <Compile Include="Commands.fs" />
     <Compile Include="Dialog.fs" />
     <Compile Include="Shell.fs" />

@@ -6,6 +6,7 @@ open FSharp.Graphics.Core
 open FSharp.Graphics.Scene
 open FSharp.Gui
 open FSharp.Wasm.Data
+open FSharp.Wasm.Edit
 open Wasmecto
 open FSharp.Gui.Tests.WidgetTests
 
@@ -206,6 +207,42 @@ let private frameParts =
             Expect.equal (String.concat " " said) about "in as many lines as it needs"
             let top (scene: Scene) = (SemanticTree.collect (resolved scene) |> Array.find (fun n -> n.Info.Id = "own")).Bounds.Y
             Expect.isTrue (top (view about) > top (view "Short.")) "and what can be done stands below all of it"
+        testCase "a cell is written where it is read: one write for a change, none without one" <| fun () ->
+            let frame : Grid.Frame = { Rows = 3; Cols = 3; Width = 600.0f; Height = 300.0f; Metrics = Grid.metrics }
+            let at = { Grid.start with Selected = Some(1, 1) }
+            let line (step: CellEdit.Step<string>) = step.Editing.Value
+            let opened = line (CellEdit.opened CellEdit.Line "Banda" "name" (1, 1) at)
+            Expect.equal (TextBuf.selected opened.Buf) "Banda" "all of it is selected"
+            let written = CellEdit.typed "Mwale" opened
+            for shift, name, cell in [ false, "Enter", (2, 1); true, "Enter", (0, 1); false, "Tab", (1, 2); true, "Tab", (1, 0); false, "Up", (0, 1); false, "Down", (2, 1) ] do
+                let step = CellEdit.key frame shift name at written
+                Expect.equal (step.Write, step.Grid.Selected, step.Editing.IsNone) (Some("name", "Mwale"), Some cell, true) name
+            let left = CellEdit.key frame false "Escape" at written
+            Expect.equal (left.Write, left.Editing.IsNone) (None, true) "Escape leaves it"
+            Expect.equal (CellEdit.key frame false "Enter" at opened).Write None "nothing was changed"
+            Expect.equal (line (CellEdit.key frame false "Backspace" at written)).Buf.Text "Mwal" "the line has its keys"
+            Expect.equal (line (CellEdit.amended CellEdit.Line "Banda" "name" (1, 1) at)).Buf.Caret 5 "F2 stands behind the text"
+            Expect.equal (line (CellEdit.typedOn CellEdit.Line "Banda" "name" (1, 1) "P" at)).Buf.Text "P" "typing writes it anew"
+            Expect.equal (CellEdit.typedOn CellEdit.Line "Banda" "name" (1, 1) " " at).Editing.IsNone true "Space is the grid's"
+        testCase "a cell turns, is asked for elsewhere or takes nothing; a press elsewhere takes the line" <| fun () ->
+            let at = { Grid.start with Selected = Some(0, 0) }
+            let turn value = (CellEdit.opened (CellEdit.Turn [ "No"; "Yes" ]) value "paid" (0, 0) at).Write
+            Expect.equal (turn "No", turn "Yes", turn "") (Some("paid", "Yes"), Some("paid", "No"), Some("paid", "No")) "the next, the first after the last"
+            let asked = CellEdit.opened CellEdit.Elsewhere "" "child" (0, 0) at
+            Expect.equal (asked.Ask, asked.Write) (Some "child", None) "asked for"
+            let fixedCell = CellEdit.opened CellEdit.Nothing "x" "code" (0, 0) at
+            Expect.equal (fixedCell.Editing.IsNone, fixedCell.Write, fixedCell.Ask) (true, None, None) "nothing"
+            let written = (CellEdit.opened CellEdit.Line "a" "a1" (0, 0) at).Editing |> Option.map (CellEdit.typed "b")
+            Expect.equal (CellEdit.follow { at with OffsetY = 10.0f } written).Editing.IsSome true "a scroll keeps it"
+            let away = CellEdit.follow { at with Selected = Some(1, 0) } written
+            Expect.equal (away.Write, away.Editing.IsNone) (Some("a1", "b"), true) "taken"
+        testCase "the line over a cell is a text field of the size of the cell" <| fun () ->
+            let ui = mkUi ()
+            let now = ref "Banda"
+            let s : CellEdit.State<int> = { At = 1; Row = 0; Col = 0; Was = "Banda"; Buf = TextBuf.create "Banda" }
+            let scene = CellEdit.editor ui "cell-edit" "Name" (fun n -> now.Value <- n.Buf.Text) s 120.0f 44.0f
+            (find "cell-edit" scene).Act(SemanticAction.SetText "Phiri")
+            Expect.equal (now.Value, (size scene).H) ("Phiri", 44.0f) "written by the platform too"
         testCase "notices open what they name, and say how many do not fit" <| fun () ->
             let ui = mkUi ()
             let opened = ref ""

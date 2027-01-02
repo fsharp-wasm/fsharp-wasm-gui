@@ -4,6 +4,7 @@
 
 ## [Unreleased]
 
+- 2027-01-02: **`CellEdit`: a table is written where it is read**: one flow over `Grid` (open, F2, typing, Enter, Tab, arrows, Escape, a press elsewhere), one write a change and none without one; from the two copies of teach and accounting (#28).
 - 2027-01-02: **`EmptyState` wraps what it says** instead of cutting it to one line (at 390 px on every empty page); `Fit` moved to `Ui.fs`, its name and use unchanged (#30, part 1).
 
 - 2027-01-02: **a block with an `embed` is set anew** (`DocumentPage`): it was kept by its source lines, which stay the same when what it shows changes.
