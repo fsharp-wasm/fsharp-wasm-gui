@@ -63,6 +63,14 @@ let suites : Test list =
             let top (s: Scene) =
                 (SemanticTree.collect (Resolve.resolve TextEngine.approximate 10000.0f s) |> Array.find (fun n -> n.Info.Id = "dialog-name")).Bounds.Y
             Expect.isTrue (top (scene about) > top (scene "Short.")) "and the fields stand below all of it"
+        testCase "the buttons of a dialog stand inside it, with room below them, on a phone too" <| fun () ->
+            let ui = { Theme = Theme.touch (Theme.roomy Theme.dark); Text = TextEngine.approximate; State = UiState.empty; Time = 0.0f; Lift = id; Send = ignore<UiMsg> }
+            let window = Vec2.create 390.0f 844.0f
+            let scene = AccountViews.form ui window { Title = "Try it"; About = []; Action = "Open" } (form ()) ignore ignore None
+            let nodes = SemanticTree.collect (Resolve.resolve TextEngine.approximate 10000.0f scene)
+            let dialog = (nodes |> Array.find (fun n -> n.Info.Id = "dialog")).Bounds
+            let below = nodes |> Array.filter (fun n -> n.Info.Role = Role.Button) |> Array.map (fun n -> dialog.Y + dialog.H - (n.Bounds.Y + n.Bounds.H)) |> Array.min
+            Expect.isTrue (below >= 12.0f) (sprintf "%g px below the lowest" below)
         testCase "on a phone the buttons of a person stand below the name, and the heights say so" <| fun () ->
             let ui = { Theme = Theme.touch Theme.dark; Text = TextEngine.approximate; State = UiState.empty; Time = 0.0f; Lift = id; Send = ignore<UiMsg> }
             let account login : Account<string> = { Login = login; Name = "Chileshe " + login; Role = "Teacher"; Link = ""; Disabled = false; Temporary = false; Version = 0; Verifier = ""; Keyring = "" }

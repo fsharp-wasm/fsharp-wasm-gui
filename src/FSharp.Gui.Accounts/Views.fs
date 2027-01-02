@@ -39,7 +39,7 @@ module AccountViews =
         let inner = w - 40.0f
         let about = words.About |> List.collect (Fit.lines ui (th.FontSize - 1.0f) inner)
         let top = 62.0f + float32 about.Length * 19.0f
-        let h = top + float32 state.Inputs.Length * row' + 80.0f
+        let h = top + float32 state.Inputs.Length * row' + th.ControlHeight + 46.0f
         let x, y = (window.X - w) * 0.5f, max 8.0f ((window.Y - h) * 0.4f)
         let fields =
             state.Inputs |> List.mapi (fun i input ->
@@ -74,8 +74,8 @@ module AccountViews =
                                       Scene.translate 20.0f 18.0f (line ui (th.FontSize + 4.0f) th.Text inner words.Title)
                                       Group(about |> List.mapi (fun i s -> Scene.translate 20.0f (50.0f + float32 i * 19.0f) (line ui (th.FontSize - 1.0f) th.TextMuted inner s)))
                                       Scene.translate 20.0f top (Group fields)
-                                      Scene.translate 20.0f (h - 76.0f) (line ui (th.FontSize - 1.0f) (Shell.toneAccent th Shell.Warn) inner state.Error)
-                                      Scene.translate (w - 20.0f - rowWidth) (h - 50.0f) row ])) ]
+                                      Scene.translate 20.0f (h - th.ControlHeight - 42.0f) (line ui (th.FontSize - 1.0f) (Shell.toneAccent th Shell.Warn) inner state.Error)
+                                      Scene.translate (w - 20.0f - rowWidth) (h - th.ControlHeight - 16.0f) row ])) ]
 
     /// Text and buttons stand side by side while this much is left for the text; else the buttons go below it (a phone).
     let private stacked (width: float32) (buttonsWidth: float32) : bool = width - buttonsWidth - 48.0f < 240.0f
