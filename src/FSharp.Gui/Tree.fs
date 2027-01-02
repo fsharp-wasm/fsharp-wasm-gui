@@ -15,11 +15,14 @@ module Tree =
 
     /// The face of the model.  `Outline`: indented rows with disclosure marks.  `Drill`: the children of the node the `Path` leads to, each one a way in, and a header that leaves.
     /// `Crumbs`: the same children under the path written as buttons, each a way out to that level.  `Find`: the nodes whose label holds `Query`, with where they are as the detail.
+    /// `Columns`: one list per level side by side, the path marked in each, the last columns that fit.  `Menu`: the current node as a field and, when `Dropped`, the list under it.
     type Mode =
         | Outline
         | Drill
         | Crumbs
         | Find
+        | Columns
+        | Menu
 
     /// What the tree shows of a node.  The application maps its own data into these (a project, an asset, a folder); `Detail` is the muted text at the right (a count, a size, a kind).
     type Node =
@@ -89,12 +92,16 @@ module Tree =
           /// Crumbs: a level of the path was chosen (its ids from a root, [] for the top)
           OnJump: string list -> unit
           /// Find: the text to look for (the field that the person types in is the host's)
-          Query: string }
+          Query: string
+          /// Menu: the list is shown under the field
+          Dropped: bool
+          /// Menu: the field was pressed (it says whether the list should be shown now)
+          OnDrop: bool -> unit }
 
     let make (roots: Node list) (selected: string) (isOpen: string -> bool) (onSelect: string -> unit) (onToggle: string -> unit) : Props =
         { Roots = roots; Selected = selected; Open = isOpen; First = 0; Count = 0; Width = 0.0f
           Icon = (fun _ _ -> Empty); OnSelect = onSelect; OnToggle = onToggle
-          Mode = Outline; Path = []; OnEnter = ignore; OnLeave = ignore; OnJump = ignore; Query = "" }
+          Mode = Outline; Path = []; OnEnter = ignore; OnLeave = ignore; OnJump = ignore; Query = ""; Dropped = false; OnDrop = ignore }
 
     /// The face to start with for a room `width` pixels wide: a phone (under 560) drills, anything wider has the outline.  The person's own choice overrides it, and is the host's to keep.
     let modeFor (width: float32) : Mode = if width < 560.0f then Drill else Outline
@@ -314,10 +321,95 @@ module Tree =
                     (Ui.interactive ui bid p.OnLeave face)
         Semantic(Semantics.create id Role.Tree name, Group [ yield back; for i in first .. last - 1 -> rowScene i ])
 
+    /// One list per level, side by side: the roots, then the children of each node on the path; the node of the path is marked in its column.  A node with children is a way in (tap, Right, Enter -> `OnJump` with the path to it), a leaf is chosen;
+    /// Left goes out one level, the arrows walk the rows of a column.  Only the columns that fit `Width` (all when it is 0) are in the scene, the last ones.
+    let private columns (ui: Ui<'m>) (id: string) (name: string) (p: Props) : Scene =
+        let th = ui.Theme
+        let h = rowHeight ui
+        let colW = 200.0f
+        let rec along (shown: Node list) (ids: string list) : Node list list =
+            shown :: (match ids with
+                      | nid :: more -> (match List.tryFind (fun (n: Node) -> n.Id = nid) shown with Some n -> along n.Children more | None -> [])
+                      | [] -> [])
+        let cols = along p.Roots p.Path |> List.filter (fun c -> not c.IsEmpty)
+        let room = if p.Width > 0.0f then max 1 (int (p.Width / colW)) else cols.Length
+        let firstCol = max 0 (cols.Length - room)
+        let ty = (h - th.FontSize * 1.2f) * 0.5f
+        let step (c: Color) : Scene =
+            let line (a: float32, b: float32) (d: float32, e: float32) = Shape(Path(LineSdf(Vec2.create a b, Vec2.create d e, 1.6f), Solid c, None, None))
+            Group [ line (6.0f, 4.0f) (10.0f, 8.0f); line (10.0f, 8.0f) (6.0f, 12.0f) ]
+        let column (k: int) (nodes: Node list) : Scene =
+            let ids = nodes |> List.map (fun n -> n.Id) |> Array.ofList
+            let onPath = List.tryItem k p.Path
+            let go (j: int) = if j >= 0 && j < ids.Length then Ui.focusOn ui (id + "/" + ids.[j])
+            let anyFocus = ids |> Array.exists (fun i -> Ui.isFocused ui (id + "/" + i))
+            let tab = match onPath with Some pid when not anyFocus -> Array.tryFindIndex ((=) pid) ids | _ -> None
+            let rowsOf =
+                nodes |> List.mapi (fun i n ->
+                    let rid = id + "/" + n.Id
+                    let selected = (n.Id = p.Selected)
+                    let marked = (Some n.Id = onPath)
+                    let hot = Ui.isHover ui rid
+                    let ink = if selected then th.OnAccent else th.Text
+                    let quiet = if selected then th.OnAccent else th.TextMuted
+                    let hasKids = not n.Children.IsEmpty
+                    let press () = if hasKids then p.OnJump (List.truncate k p.Path @ [ n.Id ]) else p.OnSelect n.Id
+                    let face =
+                        Group [
+                            rectangle { bounds 0.0f 0.0f (colW - 4.0f) h; radius 4.0f; fill (if selected then th.Accent elif marked || hot then th.SurfaceRaised else Color.Transparent) }
+                            shift 8.0f ty (Text(Ui.ellipsis ui th.FontSize (colW - 40.0f) n.Label, Ui.textStyle ui th.FontSize ink))
+                            (if hasKids then shift (colW - 4.0f - 8.0f - 16.0f) ((h - 16.0f) * 0.5f) (step quiet) else Empty)
+                            Ui.focusRing ui rid (colW - 4.0f) h 4.0f
+                        ]
+                    let act (a: SemanticAction) =
+                        match a with
+                        | SemanticAction.Activate -> press ()
+                        | SemanticAction.Increment -> go (i + 1)
+                        | SemanticAction.Decrement -> go (i - 1)
+                        | SemanticAction.First -> go 0
+                        | SemanticAction.Last -> go (ids.Length - 1)
+                        | SemanticAction.Expand -> if hasKids then p.OnJump (List.truncate k p.Path @ [ n.Id ])
+                        | SemanticAction.Collapse -> if k > 0 then p.OnJump (List.truncate k p.Path)
+                        | _ -> ()
+                    shift 0.0f (float32 i * h)
+                        (Ui.semantic ui rid Role.TreeItem n.Label
+                            (fun x -> { x with Selected = selected || marked; Level = k + 1; Expanded = ValueNone; Focusable = (match tab with Some t -> t = i | None -> (if anyFocus then Ui.isFocused ui rid else (i = 0))) })
+                            act (Ui.interactive ui rid press face)))
+            shift (float32 (k - firstCol) * colW) 0.0f (Semantic(Semantics.create (id + "/col" + string k) Role.Tree (name + ", level " + string (k + 1)), Group rowsOf))
+        Semantic(Semantics.create id Role.Region name, Group [ for k, c in List.indexed cols do if k >= firstCol then yield column k c ])
+
+    /// The current node as a field that opens the list under it: the field says where one is (the node the path leads to, else the name of the tree), a press asks the host to show or hide the list (`OnDrop`), and the list is the drill-down face.
+    let private menu (ui: Ui<'m>) (id: string) (name: string) (p: Props) : Scene =
+        let th = ui.Theme
+        let h = rowHeight ui
+        let _, here, _ = resolve p.Roots p.Path
+        let text = match here with Some n -> n.Label | None -> name
+        let w = if p.Width > 0.0f then p.Width else 240.0f
+        let fid = id + "/field"
+        let hot = Ui.isHover ui fid
+        let chev (down: bool) =
+            let line (a: float32, b: float32) (d: float32, e: float32) = Shape(Path(LineSdf(Vec2.create a b, Vec2.create d e, 1.6f), Solid th.TextMuted, None, None))
+            if down then Group [ line (4.0f, 6.0f) (8.0f, 10.0f); line (8.0f, 10.0f) (12.0f, 6.0f) ] else Group [ line (4.0f, 10.0f) (8.0f, 6.0f); line (8.0f, 6.0f) (12.0f, 10.0f) ]
+        let face =
+            Group [
+                rectangle { bounds 0.0f 0.0f w h; radius 6.0f; fill (if hot then th.SurfaceRaised else th.Surface) }
+                shift 10.0f ((h - th.FontSize * 1.2f) * 0.5f) (Text(Ui.ellipsis ui th.FontSize (w - 40.0f) text, Ui.textStyle ui th.FontSize th.Text))
+                shift (w - 26.0f) ((h - 16.0f) * 0.5f) (chev (not p.Dropped))
+                Ui.focusRing ui fid w h 6.0f
+            ]
+        let toggle () = p.OnDrop (not p.Dropped)
+        let field =
+            Ui.semantic ui fid Role.ComboBox name (fun x -> { x with Value = text; Expanded = ValueSome p.Dropped })
+                (fun a -> match a with SemanticAction.Activate -> toggle () | _ -> ()) (Ui.interactive ui fid toggle face)
+        Group [ field
+                (if p.Dropped then shift 0.0f (h + 4.0f) (drill false ui id name { p with Width = max p.Width w }) else Empty) ]
+
     /// The tree, named `name`, in the face that `p.Mode` says.  In the outline only the rows of the window are in the scene; the arrows walk all the visible rows, so a window that has to follow the focus is moved with `reveal`.
     let view (ui: Ui<'m>) (id: string) (name: string) (p: Props) : Scene =
         match p.Mode with
         | Outline -> outline ui id name p
         | Drill -> drill false ui id name p
         | Crumbs -> drill true ui id name p
+        | Columns -> columns ui id name p
+        | Menu -> menu ui id name p
         | Find -> outline ui id name { p with Roots = search p.Roots p.Query; Mode = Outline }

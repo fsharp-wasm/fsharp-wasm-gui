@@ -934,6 +934,38 @@ let treeTests () =
     let fv = nodes (Tree.view ui "f" "Projects" { Tree.make roots "" (fun _ -> false) (fun id -> selected.Value <- id) ignore with Mode = Tree.Find; Query = "va" })
     check "search: the matches are rows of the list, with the keys of the tree" ((fv |> Array.filter (fun n -> n.Role = Role.TreeItem) |> Array.map (fun n -> n.Name)) = [| "Valve 2" |])
 
+    // columns: one list per level, the path marked; the drop-down: the current node as a field, the list when dropped
+    let colView (path: string list) (width: float32) (sel: string) =
+        Tree.view ui "k" "Projects" { Tree.make roots sel (fun _ -> false) (fun id -> selected.Value <- id) ignore with Mode = Tree.Columns; Path = path; Width = width; OnJump = (fun p -> jumped.Value <- p) }
+    let kn = nodes (colView [ "p1"; "a1" ] 0.0f "")
+    let kitems = kn |> Array.filter (fun n -> n.Role = Role.TreeItem)
+    check "columns: a column for the roots and one for each node of the path, in order" ((kitems |> Array.map (fun n -> n.Name, n.Level)) = [| "Plant", 1; "Archive", 1; "Assets", 2; "Drawings", 2; "Pump 1", 3; "Valve 2", 3 |])
+    check "columns: the node of the path is marked in its column" ((kitems |> Array.filter (fun n -> n.Selected) |> Array.map (fun n -> n.Name)) = [| "Plant"; "Assets" |])
+    check "columns: only the last columns that fit the width are in the scene" ((nodes (colView [ "p1"; "a1" ] 400.0f "") |> Array.filter (fun n -> n.Role = Role.TreeItem) |> Array.map (fun n -> n.Level) |> Array.distinct) = [| 2; 3 |])
+    jumped.Value <- [ "-" ]
+    (find "k/a1" (colView [ "p1" ] 0.0f "")).Act SemanticAction.Activate
+    check "columns: a node with children is a way in: the path to it" (jumped.Value = [ "p1"; "a1" ])
+    (find "k/d1" (colView [ "p1" ] 0.0f "")).Act SemanticAction.Activate
+    check "columns: a leaf is chosen" (selected.Value = "d1" && jumped.Value = [ "p1"; "a1" ])
+    (find "k/a1" (colView [ "p1"; "a1" ] 0.0f "")).Act SemanticAction.Collapse
+    check "columns: Left goes out one level" (jumped.Value = [ "p1" ])
+    (find "k/p2" (colView [] 0.0f "")).Act SemanticAction.Collapse
+    check "columns: Left in the first column goes nowhere" (jumped.Value = [ "p1" ])
+    (find "k/p1" (colView [] 0.0f "")).Act SemanticAction.Increment
+    check "columns: Down walks the rows of the column" (focus () = Some "k/p2")
+    let dropped = ref [ true ]
+    let menuView (isDropped: bool) (path: string list) = Tree.view ui "m" "Projects" { Tree.make roots "" (fun _ -> false) ignore ignore with Mode = Tree.Menu; Path = path; Dropped = isDropped; Width = 240.0f; OnDrop = (fun d -> dropped.Value <- [ d ]); OnEnter = (fun id -> entered.Value <- id) }
+    let m0 = nodes (menuView false [ "p1" ])
+    let field = m0 |> Array.find (fun n -> n.Role = Role.ComboBox)
+    check "menu: the field says where one is, and that the list is closed; no rows while it is closed" (field.Value = "Plant" && field.Expanded = ValueSome false && (m0 |> Array.filter (fun n -> n.Role = Role.TreeItem) |> Array.isEmpty))
+    (find "m/field" (menuView false [])).Act SemanticAction.Activate
+    check "menu: a press asks to show the list" (dropped.Value = [ true ])
+    (find "m/field" (menuView true [])).Act SemanticAction.Activate
+    check "menu: and a press on an open one asks to hide it" (dropped.Value = [ false ])
+    let m1 = nodes (menuView true [ "p1" ])
+    check "menu: dropped, the list is the drill-down of the node" ((m1 |> Array.find (fun n -> n.Role = Role.ComboBox)).Expanded = ValueSome true && (m1 |> Array.filter (fun n -> n.Role = Role.TreeItem) |> Array.map (fun n -> n.Name)) = [| "Assets"; "Drawings" |])
+    check "menu: with no path the field carries the name of the tree" ((nodes (menuView false []) |> Array.find (fun n -> n.Role = Role.ComboBox)).Value = "Projects")
+
 // ── 7f. what a thumb works ─────────────────────────────────────────────────
 let thumbTests () =
     reset ()
